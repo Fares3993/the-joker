@@ -195,7 +195,9 @@ class _OtpScreenState extends State<OtpScreen> {
         Text('Enter your code', style: title(38), textAlign: TextAlign.center),
         const SizedBox(height: 12),
         Text(
-          approved
+          widget.status['waiting'] == true
+              ? 'Your name is saved. Your request goes to the admin when the internet is back.'
+              : approved
               ? 'The admin approved you and will send you a code. If it expires, type the new one here.'
               : widget.status['new_device'] == true
               ? 'This is a new phone. We asked the admin to approve it. Keep this page open.'
@@ -283,8 +285,9 @@ const skills = [
 ];
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.name, this.update, this.onSignOut});
+  const HomeScreen({super.key, required this.name, this.studentNo, this.update, this.onSignOut});
   final String name;
+  final int? studentNo;
   final Map<String, dynamic>? update;
   final VoidCallback? onSignOut;
 
@@ -309,6 +312,7 @@ class HomeScreen extends StatelessWidget {
                   left: 22, bottom: 34, width: box.maxWidth * .58,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Hello, ${name.split(' ').first}', style: const TextStyle(fontSize: 16)),
+                    if (studentNo != null) Text('ID $studentNo', style: const TextStyle(fontSize: 15, height: 1.5, fontWeight: FontWeight.w700, color: goldText)),
                     const SizedBox(height: 4),
                     Text("Open today's\nbook", style: title(34)),
                   ]),

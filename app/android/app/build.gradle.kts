@@ -66,4 +66,8 @@ flutter {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    // Same versions as google_sign_in_android.
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
 }

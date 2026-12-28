@@ -9,10 +9,26 @@ abstract class Backend {
   /// True when changes arrive on [authChanges] by themselves, so polling can be rare.
   bool get live;
   bool get signedIn;
+  String? get userId;
   Stream<void> get authChanges;
   Future<void> signIn();
   Future<void> signOut();
   Future<dynamic> call(String fn, [Map<String, dynamic> params = const {}]);
+}
+
+/// Tidies what someone typed, or says what is wrong with it. Works without internet.
+Map<String, dynamic> checked(String fn, Map<String, dynamic> p) {
+  if (fn == 'owner_add_admin') {
+    final email = (p['p_email'] as String).trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) throw Exception('bad_email');
+    return {...p, 'p_email': email};
+  }
+  if (fn != 'register_name') return p;
+  final name = (p['p_full_name'] as String).trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (!RegExp(r'^[^\s0-9]+( [^\s0-9]+){2,}$').hasMatch(name)) throw Exception('bad_name');
+  final phone = (p['p_phone'] as String).replaceAll(RegExp('[^0-9+]'), '');
+  if (phone.isNotEmpty && !RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone)) throw Exception('bad_phone');
+  return {...p, 'p_full_name': name, 'p_phone': phone};
 }
 
 /// The newest version above [current], required if any version above it was made required.
@@ -42,10 +58,26 @@ class Device {
   static Future<bool> install(String path) async =>
       await _channel.invokeMethod<bool>('install', path) ?? false;
 
+  /// Google ID token of the account picked from the ones on this phone.
+  /// Empty: the person closed the list. Null: there is no list to show.
+  static Future<String?> pickGoogleAccount() async {
+    try {
+      return await _channel.invokeMethod<String>('pickGoogleAccount');
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Screenshots start blocked natively; only an admin's phone turns them on.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 
   Map<String, dynamic> get params => {'p_device_id': id, 'p_device_name': name};
+}
+
+bool isOffline(Object e) {
+  final m = e.toString(), code = e is FirebaseException ? e.code : '';
+  return const {'unavailable', 'network-request-failed', 'deadline-exceeded'}.contains(code) ||
+      e is SocketException || e is TimeoutException || m.contains('SocketException') || m.contains('ClientException');
 }
 
 /// Words for anything that can go wrong, so no raw error reaches the screen.
@@ -66,8 +98,6 @@ String errorText(Object e) {
   }
   if (code == 'permission-denied') return 'The server refused this. Your access may have changed.';
   if (code == 'resource-exhausted') return 'The free daily limit is used up. Try again tomorrow.';
-  if (code == 'unavailable' || code == 'network-request-failed' || e is SocketException || m.contains('SocketException') || m.contains('ClientException') || e is TimeoutException) {
-    return 'No internet connection. Check it and try again.';
-  }
+  if (isOffline(e)) return 'No internet connection. Check it and try again.';
   return 'Something went wrong. Please try again.';
 }

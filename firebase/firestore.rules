@@ -50,6 +50,13 @@ service cloud.firestore {
         && request.resource.data.period >= 30 && request.resource.data.period <= 600;
     }
 
+    // The last student number given out. It only goes up, so no number is used twice.
+    match /settings/ids {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.last == 1000;
+      allow update: if isAdmin() && request.resource.data.last == resource.data.last + 1;
+    }
+
     match /releases/{v} {
       allow read: if true;  // checked before sign-in
       allow create: if isAdmin() && request.resource.data.version_code is int
@@ -72,6 +79,11 @@ service cloud.firestore {
         && request.resource.data.full_name.matches('^[^\\s0-9]+( [^\\s0-9]+){2,}$')
         && (request.resource.data.phone == null || request.resource.data.phone.matches('^[+]?[0-9]{8,15}$'))
         && request.resource.data.created_at == request.time;
+      // An admin only ever adds the student number, once.
+      allow update: if isAdmin() && !('student_no' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['student_no'])
+        && request.resource.data.student_no is int
+        && request.resource.data.student_no == getAfter(path('settings', 'ids')).data.last;
       // Only together with (or after) a phone binding accepted below.
       allow update: if me(uid)
         && request.resource.data.diff(resource.data).affectedKeys()

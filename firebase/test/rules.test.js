@@ -183,3 +183,25 @@ test('releases are public to read, admin-only to write', async () => {
   await yes(getDocs(collection(env.unauthenticatedContext().firestore(), 'releases')));
   await no(getDocs(collection(env.unauthenticatedContext().firestore(), 'users')));
 });
+test('student numbers: 1000, 1001, …, once each, by admins only', async () => {
+  await join();
+  const give = (db, uid, no) => {
+    const b = writeBatch(db);
+    b.set(doc(db, 'settings/ids'), { last: no });
+    b.update(doc(db, 'users/' + uid), { student_no: no });
+    return b.commit();
+  };
+  await no(give(ali(), 'ali', 1000));
+  await no(updateDoc(doc(ali(), 'users/ali'), { student_no: 1 }));
+  const b = as('b', 'b@gmail.com');
+  await no(setDoc(doc(b, 'users/b'), user({ email: 'b@gmail.com', student_no: 1000 })));
+  await yes(setDoc(doc(b, 'users/b'), user({ email: 'b@gmail.com' })));
+  await no(give(owner(), 'ali', 7));
+  await no(updateDoc(doc(owner(), 'users/ali'), { student_no: 1000 })); // without the counter
+  await yes(give(owner(), 'ali', 1000));
+  await no(give(owner(), 'b', 1000)); // taken
+  await no(give(owner(), 'ali', 1001)); // already has one
+  await yes(give(owner(), 'b', 1001));
+  await no(updateDoc(doc(owner(), 'users/b'), { full_name: 'X Y Z' }));
+  await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() })); // still works with a number
+});

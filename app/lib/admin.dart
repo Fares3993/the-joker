@@ -65,6 +65,7 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
   T? data;
   String? error;
   bool working = false;
+  StreamSubscription<void>? _changes;
   Backend get api;
   Future<T> fetch();
   Widget content(T data);
@@ -72,7 +73,14 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
   @override
   void initState() {
     super.initState();
+    _changes = api.authChanges.listen((_) => load(), onError: (Object _) {});
     load();
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -127,17 +135,21 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.children, this.color = const Color(0xFF1C2D50)});
+  const _Card({required this.children, this.color = const Color(0xFF1C2D50), this.onTap});
+  final VoidCallback? onTap;
   final List<Widget> children;
   final Color color;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: Material(
-      color: color, borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(18), width: double.infinity,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      color: color, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(18), width: double.infinity,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        ),
       ),
     ),
   );
@@ -158,8 +170,13 @@ class _Empty extends StatelessWidget {
 }
 
 List<Widget> _person(Json p) => [
+  if (p['student_no'] != null) Text('ID ${p['student_no']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: goldText)),
   Text(p['full_name'] ?? '', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
   const SizedBox(height: 4),
+  ..._contact(p),
+];
+
+List<Widget> _contact(Json p) => [
   SelectableText(p['email'], style: const TextStyle(fontSize: 15, color: goldText)),
   if (p['phone'] != null) Text(p['phone'], style: const TextStyle(fontSize: 15, height: 1.6)),
   if (p['device_name'] != null) Text(p['device_name'], style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFFC9C3B8))),
@@ -263,7 +280,7 @@ class _RequestsState extends _TabState<_Requests, Json> {
         ..._person(r),
         const SizedBox(height: 14),
         if (code == null && r['status'] == 'approved')
-          const Text('Making a code…')
+          Text(r['waiting'] == true ? 'Approved. The code appears here when the internet is back.' : 'Making a code…')
         else if (code == null)
           Row(children: [
             Expanded(child: FilledButton(onPressed: working ? null : () => _decide(r, true), child: const Text('Approve'))),
@@ -328,6 +345,7 @@ class _Students extends StatefulWidget {
 
 class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
   String _query = '';
+  String? _open;
   @override
   Backend get api => widget.api;
   @override
@@ -335,19 +353,31 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
 
   @override
   Widget content((List<Json>, List<Json>) data) {
-    bool match(Json u) => '${u['full_name']} ${u['email']} ${u['phone'] ?? ''}'.toLowerCase().contains(_query.toLowerCase().trim());
+    bool match(Json u) => '${u['student_no'] ?? ''} ${u['full_name']} ${u['email']} ${u['phone'] ?? ''}'.toLowerCase().contains(_query.toLowerCase().trim());
     final users = data.$1.where(match), blocks = data.$2.where(match);
     return page([
       TextField(
         style: inputStyle, onChanged: (v) => setState(() => _query = v),
-        decoration: const InputDecoration(hintText: 'Search by name, email or phone', prefixIcon: Icon(Icons.search, color: Color(0xFF75684F))),
+        decoration: const InputDecoration(hintText: 'Search by ID, name, email or phone', prefixIcon: Icon(Icons.search, color: Color(0xFF75684F))),
       ),
       const SizedBox(height: 14),
       if (users.isEmpty && blocks.isEmpty)
         _Empty(_query.isEmpty ? 'No students yet' : 'No match', _query.isEmpty ? 'Students appear here once they register.' : 'Try another name or email.'),
       for (final u in users)
-        _Card(children: [
-          ..._person(u),
+        _Card(onTap: () => setState(() => _open = _open == u['user_id'] ? null : u['user_id']), children: [
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(u['full_name'], style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text(u['student_no'] == null ? 'No ID yet' : 'ID ${u['student_no']}', style: const TextStyle(fontSize: 15, color: goldText)),
+              ]),
+            ),
+            Icon(_open == u['user_id'] ? Icons.expand_less : Icons.expand_more, color: goldText, semanticLabel: _open == u['user_id'] ? 'Hide details' : 'Show details'),
+          ]),
+          if (_open == u['user_id']) ...[
+          const SizedBox(height: 12),
+          ..._contact(u),
           const SizedBox(height: 4),
           Text(
             u['activated_at'] == null ? 'Has not entered a code yet' : 'Joined ${_date(u['activated_at'])}, last seen ${_date(u['last_seen'])}',
@@ -373,6 +403,7 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
               child: const Text('Delete account'),
             ),
           ]),
+          ],
         ]),
       if (blocks.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 20, 4, 12), child: Text('Blocked', style: title(22))),
       for (final b in blocks)

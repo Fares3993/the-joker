@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'admin.dart';
 import 'backend.dart';
 import 'firebase_backend.dart';
+import 'offline.dart';
 import 'student.dart';
 import 'theme.dart';
 import 'update.dart';
@@ -15,7 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await Firebase.initializeApp();
-  runApp(JokerApp(backend: FirebaseBackend(), device: await Device.load()));
+  runApp(JokerApp(backend: OfflineBackend(FirebaseBackend()), device: await Device.load()));
 }
 
 class JokerApp extends StatelessWidget {
@@ -28,7 +29,51 @@ class JokerApp extends StatelessWidget {
     title: 'The Joker',
     debugShowCheckedModeBanner: false,
     theme: jokerTheme(),
+    builder: (context, child) {
+      final b = backend;
+      return b is OfflineBackend ? NetStrip(backend: b, child: child!) : child!;
+    },
     home: Gate(backend: backend, device: device),
+  );
+}
+
+/// A strip under every screen while there is no internet or something is waiting to be sent.
+class NetStrip extends StatelessWidget {
+  const NetStrip({super.key, required this.backend, required this.child});
+  final OfflineBackend backend;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: backend.net,
+    builder: (context, n, _) {
+      final waiting = n.waiting == 0 ? '' : n.waiting == 1 ? '1 change' : '${n.waiting} changes';
+      final text = n.problem ??
+          (n.offline
+              ? 'No internet.${waiting.isEmpty ? '' : ' $waiting saved, will be sent later.'}'
+              : waiting.isEmpty ? null : 'Sending $waiting…');
+      // The keyboard needs the room more.
+      final shown = text != null && MediaQuery.viewInsetsOf(context).bottom == 0;
+      return Column(children: [
+        Expanded(child: MediaQuery.removePadding(context: context, removeBottom: shown, child: child)),
+        if (shown)
+          Material(
+            color: ink,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                child: Row(children: [
+                  Icon(n.problem != null ? Icons.error_outline : n.offline ? Icons.cloud_off : Icons.cloud_upload_outlined, color: goldText, size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(text, style: const TextStyle(color: cream, fontSize: 14, height: 1.35))),
+                  if (n.problem != null) TextButton(onPressed: backend.dismissProblem, child: const Text('OK')),
+                ]),
+              ),
+            ),
+          ),
+      ]);
+    },
   );
 }
 
@@ -140,7 +185,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       'need_name' => NameScreen(api: api, device: widget.device, email: s['email'], onDone: _refresh),
       'otp' => OtpScreen(api: api, device: widget.device, status: s, onDone: _refresh),
       'blocked' => BlockedScreen(onSignOut: api.signOut),
-      'active' => HomeScreen(name: s['full_name'], update: _update, onSignOut: api.signOut),
+      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], update: _update, onSignOut: api.signOut),
       'admin' => AdminScreen(api: api, isOwner: s['is_owner'], email: s['email'], update: _update),
       _ => LoginScreen(api: api),
     };

@@ -70,20 +70,30 @@ class FirebaseBackend implements Backend {
   @override
   bool get signedIn => _auth.currentUser != null;
   @override
+  String? get userId => _auth.currentUser?.uid;
+  @override
   Stream<void> get authChanges => _changes.stream;
 
   Future<void>? _googleReady;
 
   @override
   Future<void> signIn() async {
+    final picked = await Device.pickGoogleAccount();
+    if (picked != null) {
+      if (picked.isNotEmpty) await _signInWith(picked);
+      return;
+    }
+    // No Google account on this phone, or Google wants it checked again: its longer flow handles both.
     await (_googleReady ??= GoogleSignIn.instance.initialize());
     try {
       final account = await GoogleSignIn.instance.authenticate();
-      await _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: account.authentication.idToken));
+      await _signInWith(account.authentication.idToken!);
     } on GoogleSignInException catch (e) {
       if (e.code != GoogleSignInExceptionCode.canceled) rethrow;
     }
   }
+
+  Future<void> _signInWith(String idToken) => _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: idToken));
 
   @override
   Future<void> signOut() async {
@@ -113,7 +123,16 @@ class FirebaseBackend implements Backend {
         return _decide(uid!, p['p_device_id'], p['p_approve']);
       case 'admin_users':
         final admins = await _admins(), blocked = await _ids('blocks');
-        final all = await _db.collection('users').orderBy('full_name').get(_online);
+        var all = await _db.collection('users').orderBy('full_name').get(_online);
+        // Students who joined before there were numbers, or whose number failed at approval.
+        final missing = [for (final d in all.docs) if (d.data()['activated_at'] != null && d.data()['student_no'] == null && !admins.contains(d['email']) && d['email'] != _ownerEmail) d]
+          ..sort((a, b) => (a['activated_at'] as Timestamp).compareTo(b['activated_at']));
+        if (missing.isNotEmpty) {
+          for (final d in missing) {
+            if (!await _giveNumber(d.id)) break;
+          }
+          all = await _db.collection('users').orderBy('full_name').get(_online);
+        }
         return [
           for (final d in all.docs)
             if (!admins.contains(d['email']) && !blocked.contains(d['email']) && d['email'] != _ownerEmail)
@@ -159,8 +178,7 @@ class FirebaseBackend implements Backend {
       case 'admin_set_period':
         return _doc('settings', 'otp').set({'period': p['p_seconds']});
       case 'owner_add_admin':
-        final email = (p['p_email'] as String).trim().toLowerCase();
-        if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) throw Exception('bad_email');
+        final email = checked(fn, p)['p_email'] as String;
         if (email == _email || (await _admins()).contains(email)) return null;
         return _doc('admins', email).set({'added_at': _now});
       case 'owner_remove_admin':
@@ -219,7 +237,7 @@ class FirebaseBackend implements Backend {
     if (user == null) return {'state': 'need_name', 'email': email};
 
     final session = await _session(), bound = user['session'] as int?;
-    final active = {'state': 'active', 'full_name': user['full_name'], 'email': email};
+    final active = {'state': 'active', 'full_name': user['full_name'], 'student_no': user['student_no'], 'email': email};
     if (bound == session) {
       final seen = user['last_seen'] as Timestamp?;
       if (seen == null || DateTime.now().difference(seen.toDate()).inHours >= 12) {
@@ -269,10 +287,8 @@ class FirebaseBackend implements Backend {
   }
 
   Future<_Doc> _register(Map<String, dynamic> p) async {
-    final name = (p['p_full_name'] as String).trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (!RegExp(r'^[^\s0-9]+( [^\s0-9]+){2,}$').hasMatch(name)) throw Exception('bad_name');
-    final phone = (p['p_phone'] as String).replaceAll(RegExp('[^0-9+]'), '');
-    if (phone.isNotEmpty && !RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone)) throw Exception('bad_phone');
+    p = checked('register_name', p);
+    final name = p['p_full_name'] as String, phone = p['p_phone'] as String;
     if (await _get('users', _user.uid) == null) {
       await _doc('users', _user.uid).set({
         'email': _email, 'full_name': name, 'phone': phone.isEmpty ? null : phone, 'created_at': _now,
@@ -336,13 +352,30 @@ class FirebaseBackend implements Backend {
     return email;
   }
 
+  /// 1000, 1001, … in the order students are approved. False if it could not be given now;
+  /// that never gets in the way of letting someone in, and the Students tab tries again.
+  Future<bool> _giveNumber(String uid) async {
+    try {
+      await _db.runTransaction((t) async {
+        final user = (await t.get(_doc('users', uid))).data(), ids = (await t.get(_doc('settings', 'ids'))).data();
+        if (user == null || user['student_no'] != null) return;
+        final no = ids == null ? 1000 : (ids['last'] as int) + 1;
+        t.set(_doc('settings', 'ids'), {'last': no});
+        t.update(_doc('users', uid), {'student_no': no});
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _block(String uid) async {
     final email = await _refuseAdmin(uid);
     final got = await Future.wait([_get('users', uid), _get('devices', uid), _get('requests', uid)]);
     final devices = {got[1]?['device_id'], got[2]?['device_id']}.whereType<String>().toList();
     final b = _db.batch()
       ..set(_doc('blocks', email), {
-        'full_name': got[0]?['full_name'], 'phone': got[0]?['phone'], 'devices': devices, 'at': _now,
+        'full_name': got[0]?['full_name'], 'phone': got[0]?['phone'], 'student_no': got[0]?['student_no'], 'devices': devices, 'at': _now,
       })
       ..delete(_doc('requests', uid))
       ..delete(_doc('codes', uid));
@@ -456,7 +489,13 @@ class FirebaseBackend implements Backend {
     return {'period': _otpPeriod, 'items': items};
   }
 
-  Future<bool> _decide(String uid, String device, bool approve) => _db.runTransaction((t) async {
+  Future<bool> _decide(String uid, String device, bool approve) async {
+    final done = await _setDecision(uid, device, approve);
+    if (done && approve) await _giveNumber(uid);
+    return done;
+  }
+
+  Future<bool> _setDecision(String uid, String device, bool approve) => _db.runTransaction((t) async {
     final ref = _doc('requests', uid), code = _doc('codes', uid);
     // The student may have switched phones since the admin looked.
     if ((await t.get(ref)).data()?['device_id'] != device) return false;

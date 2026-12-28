@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:the_joker/admin.dart';
 import 'package:the_joker/backend.dart';
 import 'package:the_joker/main.dart';
+import 'package:the_joker/offline.dart';
 import 'package:the_joker/student.dart';
 
 import 'fake_backend.dart';
@@ -13,7 +14,7 @@ import 'fake_backend.dart';
 const device = Device('test-device', 'Test phone', 1, '1.0.0');
 const shots = bool.fromEnvironment('SHOTS');
 
-Future<void> start(WidgetTester t, FakeBackend b, {Size size = const Size(390, 844)}) async {
+Future<void> start(WidgetTester t, Backend b, {Size size = const Size(390, 844)}) async {
   t.view.physicalSize = size * 2;
   t.view.devicePixelRatio = 2;
   addTearDown(t.view.reset);
@@ -33,8 +34,26 @@ Future<void> shot(WidgetTester t, String name) async {
 }
 
 Future<void> end(WidgetTester t) async {
+  final app = t.widget<JokerApp>(find.byType(JokerApp)).backend;
+  if (app is OfflineBackend) app.close();
   await t.pumpWidget(const SizedBox());
   await t.pump(const Duration(minutes: 1));
+}
+
+/// A server that can be unplugged.
+class _Net extends FakeBackend {
+  _Net({super.autoApprove});
+  bool up = true;
+  String? refuse;
+  final calls = <String>[];
+  @override
+  Future<dynamic> call(String fn, [Map<String, dynamic> p = const {}]) async {
+    if (fn == 'admin_requests_stop') return null;
+    if (!up) throw const SocketException('unplugged');
+    calls.add(fn);
+    if (fn == refuse) throw Exception('not_admin');
+    return super.call(fn, p);
+  }
 }
 
 final screenshots = <Object?>[];
@@ -95,6 +114,7 @@ void main() {
     await settle(t);
     expect(find.text('Speaking'), findsOneWidget);
     expect(b.name, 'Ahmed Samir Ali');
+    expect(find.text('ID 1000'), findsOneWidget);
     expect(screenshots, isEmpty, reason: 'students never get them');
     expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
     await shot(t, '4-home');
@@ -120,12 +140,19 @@ void main() {
     await shot(t, '5-admin-requests');
     await t.tap(find.text('Students'));
     await settle(t);
+    expect(find.text('ahmed.demo@gmail.com'), findsNothing, reason: 'only name and ID until tapped');
+    expect(find.text('ID 1000'), findsOneWidget);
+    await t.tap(find.text('Ahmed Samir Ali'));
+    await settle(t);
+    expect(find.text('ahmed.demo@gmail.com'), findsOneWidget);
     await shot(t, '6-admin-students');
-    await t.tap(find.text('Delete account').first);
+    await t.tap(find.text('Delete account'));
     await settle(t);
     await t.tap(find.text('Delete'));
     await settle(t);
     expect(find.text('Ahmed Samir Ali'), findsNothing);
+    await t.tap(find.text('Sara Mostafa Nabil'));
+    await settle(t);
     await t.tap(find.text('Block'));
     await settle(t);
     await t.tap(find.text('Block').last);
@@ -197,6 +224,133 @@ void main() {
       await t.tap(find.text(tab).last);
       await settle(t);
     }
+    await end(t);
+  });
+
+  testWidgets('no internet: opens, keeps changes, sends them in order later', (t) async {
+    final b = _Net()..role = 'admin';
+    String? disk;
+    OfflineBackend app() => OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
+    await start(t, app());
+    for (final tab in ['Students', 'Settings', 'Requests']) {
+      await t.tap(find.text(tab).last);
+      await settle(t);
+    }
+    expect(find.textContaining('No internet'), findsNothing);
+
+    // Closed, then opened again with no internet at all.
+    await end(t);
+    b.up = false;
+    b.calls.clear();
+    await start(t, app());
+    expect(find.text('Omar Khaled Hassan'), findsOneWidget);
+    expect(find.text('No internet.'), findsOneWidget);
+    await t.tap(find.text('Approve').first);
+    await settle(t);
+    expect(find.textContaining('code appears here when the internet is back'), findsOneWidget);
+    await t.tap(find.text('Students'));
+    await settle(t);
+    await t.tap(find.text('Ahmed Samir Ali'));
+    await settle(t);
+    await t.tap(find.text('Delete account'));
+    await settle(t);
+    await t.tap(find.text('Delete'));
+    await settle(t);
+    expect(find.text('Ahmed Samir Ali'), findsNothing);
+    await shot(t, '11-offline');
+    await t.tap(find.text('Sara Mostafa Nabil'));
+    await settle(t);
+    await t.tap(find.text('Block'));
+    await settle(t);
+    await t.tap(find.text('Block').last);
+    await settle(t);
+    expect(find.text('Unblock'), findsOneWidget);
+    expect(find.text('No internet. 3 changes saved, will be sent later.'), findsOneWidget);
+    expect(b.calls, isEmpty, reason: 'nothing reached the server');
+    expect(b.users.length, 2);
+
+    // Killed and opened again: the changes are still there.
+    await end(t);
+    await start(t, app());
+    expect(find.text('No internet. 3 changes saved, will be sent later.'), findsOneWidget);
+    b.up = true;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(b.calls.where((c) => c.startsWith('admin_d') || c.startsWith('admin_b') && c != 'admin_blocks'), ['admin_decide', 'admin_delete_user', 'admin_block_user', 'admin_delete_user']);
+    expect(b.users, isEmpty);
+    expect(b.requests.first['status'], 'approved');
+    expect(find.textContaining('changes'), findsNothing);
+    expect(find.text('${b.code.substring(0, 3)} ${b.code.substring(3)}'), findsOneWidget, reason: 'the code shows up by itself');
+    expect(disk, isNot(contains('"admin_decide"')));
+    await end(t);
+  });
+
+  testWidgets('no internet: student', (t) async {
+    final b = _Net(autoApprove: false)..role = 'student';
+    String? disk;
+    OfflineBackend app() => OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
+    await start(t, app());
+    expect(find.text('What is your name?'), findsOneWidget);
+    b.up = false;
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    for (final (i, n) in ['Ahmed', 'Samir', 'Ali'].indexed) {
+      await t.enterText(find.byType(TextField).at(i), n);
+    }
+    await t.ensureVisible(find.text('Continue'));
+    await t.tap(find.text('Continue'));
+    await settle(t);
+    expect(find.textContaining('Your name is saved'), findsOneWidget);
+    expect(b.name, '');
+    b.up = true;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(b.name, 'Ahmed Samir Ali');
+    expect(find.textContaining('We sent your request'), findsOneWidget);
+    b.state = 'active';
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await end(t);
+    b.up = false;
+    await start(t, app());
+    expect(find.text('Speaking'), findsOneWidget, reason: 'the course opens without internet');
+    // A required update still holds without internet, once this phone has heard of it.
+    b..up = true..update = {'version_code': 2, 'version_name': '1.1.0', 'notes': '', 'mandatory': true};
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(find.text('Update required'), findsOneWidget);
+    await end(t);
+    b.up = false;
+    await start(t, app());
+    expect(find.text('Update required'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('no internet: a change the server refuses is reported, not retried', (t) async {
+    final b = _Net()..role = 'admin'..refuse = 'admin_set_period';
+    final app = OfflineBackend(b, probe: () async => b.up, read: () async => 'broken', write: (_) async {});
+    b.up = false;
+    await start(t, app);
+    expect(find.textContaining('No internet connection'), findsOneWidget, reason: 'nothing saved yet to show');
+    b.up = true;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(find.text('Requests'), findsWidgets);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    b.up = false;
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    await t.tap(find.text('1 min'));
+    await settle(t);
+    b.up = true;
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(find.textContaining('was not accepted'), findsOneWidget);
+    await t.tap(find.text('OK'));
+    await settle(t);
+    expect(find.textContaining('was not accepted'), findsNothing);
+    expect(b.calls.where((c) => c == 'admin_set_period').length, 1);
     await end(t);
   });
 

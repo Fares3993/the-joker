@@ -26,7 +26,7 @@ class FakeBackend implements Backend {
     _person('r2', 'Mona Adel Ibrahim', 'mona.demo@gmail.com', null, 'Xiaomi 2201117TG', newDevice: true),
   ];
   late final users = <Map<String, dynamic>>[
-    _person('u1', 'Ahmed Samir Ali', 'ahmed.demo@gmail.com', '01000000002', 'OPPO CPH2591'),
+    {..._person('u1', 'Ahmed Samir Ali', 'ahmed.demo@gmail.com', '01000000002', 'OPPO CPH2591'), 'student_no': 1000},
     _person('u2', 'Sara Mostafa Nabil', 'sara.demo@gmail.com', '01000000003', 'samsung SM-S911B'),
   ];
   final blocks = <Map<String, dynamic>>[];
@@ -58,6 +58,8 @@ class FakeBackend implements Backend {
   @override
   bool get signedIn => role != null;
   @override
+  String? get userId => role;
+  @override
   Stream<void> get authChanges => _auth.stream;
   @override
   Future<void> signIn() async => enterAs(googleAccount);
@@ -77,7 +79,7 @@ class FakeBackend implements Backend {
         return update;
       case 'my_status':
         if (role == 'admin') return {'state': 'admin', 'is_owner': true, 'email': 'admin.demo@gmail.com'};
-        return {'state': state, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
+        return {'state': state, 'student_no': 1000, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
       case 'register_name':
         name = p['p_full_name'];
         state = 'otp';

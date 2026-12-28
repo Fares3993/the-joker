@@ -9,7 +9,16 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -37,6 +46,7 @@ class MainActivity : FlutterActivity() {
                             if (call.arguments as Boolean) window.clearFlags(secure) else window.addFlags(secure)
                             result.success(null)
                         }
+                        "pickGoogleAccount" -> pickGoogleAccount(result)
                         "install" -> result.success(install(call.arguments as String))
                         else -> result.notImplemented()
                     }
@@ -44,6 +54,38 @@ class MainActivity : FlutterActivity() {
                     result.error("native", e.message, null)
                 }
             }
+    }
+
+    /**
+     * The short Google sign-in: a list of the accounts already on this phone, one tap and done.
+     * Gives the ID token, "" if the person closed the list, or null if there is no list to show.
+     * google_sign_in only offers the longer flow, or a list without accounts new to this app.
+     */
+    private fun pickGoogleAccount(result: MethodChannel.Result) {
+        val option = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setAutoSelectEnabled(false)
+            .setServerClientId(getString(R.string.default_web_client_id))
+            .build()
+        CredentialManager.create(this).getCredentialAsync(
+            this, GetCredentialRequest.Builder().addCredentialOption(option).build(), null,
+            ContextCompat.getMainExecutor(this),
+            object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                override fun onResult(response: GetCredentialResponse) = result.success(
+                    try {
+                        GoogleIdTokenCredential.createFrom(response.credential.data).idToken
+                    } catch (e: Exception) {
+                        null
+                    },
+                )
+
+                override fun onError(e: GetCredentialException) {
+                    // Google reports its own refusals (cooldown, stale account) as cancelled too.
+                    val refused = Regex("block|reauth", RegexOption.IGNORE_CASE).containsMatchIn("${e.message}")
+                    result.success(if (e is GetCredentialCancellationException && !refused) "" else null)
+                }
+            },
+        )
     }
 
     // ANDROID_ID is stable across reinstalls of an app signed with the same key;
