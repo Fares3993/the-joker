@@ -131,10 +131,15 @@ class _Card extends StatelessWidget {
   final List<Widget> children;
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(18), width: double.infinity,
-    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Material(
+      color: color, borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(18), width: double.infinity,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      ),
+    ),
   );
 }
 
@@ -390,23 +395,26 @@ class _Updates extends StatefulWidget {
 }
 
 class _UpdatesState extends _TabState<_Updates, List<Json>> {
-  final _link = TextEditingController();
   double? _progress;
-
-  @override
-  void dispose() {
-    _link.dispose();
-    super.dispose();
-  }
+  Json? _build;
 
   @override
   Backend get api => widget.api;
   @override
-  Future<List<Json>> fetch() async => _list(await api.call('admin_releases'));
+  Future<List<Json>> fetch() async {
+    final releases = _list(await api.call('admin_releases'));
+    try {
+      final b = await api.call('admin_latest_build') as Map?;
+      final newer = b != null && (releases.isEmpty || b['version_code'] > releases.first['version_code']);
+      _build = newer ? Json.from(b) : null;
+    } catch (_) {
+      _build = null; // the published list still works without it
+    }
+    return releases;
+  }
 
-  Future<void> _publish() async {
-    final url = _link.text.trim();
-    if (!url.startsWith('https://')) return toast(context, 'Paste the download link of the APK first.');
+  Future<void> _publish(Json build) async {
+    final url = build['url'] as String;
     // Fetch it exactly as a student's phone will, so a private or broken link is caught here.
     setState(() { _progress = 0; working = true; });
     Json? info;
@@ -418,7 +426,7 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
       hash = await fileHash(file);
       info = await Device.apkInfo(file.path).catchError((Object _) => null);
     } catch (_) {
-      if (mounted) toast(context, 'That link did not download. Make sure it is public and try again.');
+      if (mounted) toast(context, 'The new version did not download. Check your internet and try again.');
       return;
     } finally {
       if (mounted) setState(() { _progress = null; working = false; });
@@ -431,10 +439,12 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
         ? 'That APK is a different app, not The Joker.'
         : info['sameSigner'] != true
         ? 'That APK was signed with a different key, so phones would refuse it.'
+        : hash != build['sha256'] || info['versionCode'] != build['version_code']
+        ? 'The file does not match this version. Nothing was published.'
         : null;
     if (problem != null) return toast(context, problem);
 
-    final notes = TextEditingController();
+    final notes = TextEditingController(text: build['notes']);
     var mandatory = false;
     final ok = await showDialog<bool>(
       context: context,
@@ -458,23 +468,25 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
       ),
     );
     if (ok != true) return;
-    final done = await act(() => api.call('admin_publish', {
+    await act(() => api.call('admin_publish', {
       'p_version_code': info!['versionCode'], 'p_version_name': info['versionName'], 'p_url': url, 'p_sha256': hash,
       'p_notes': notes.text.trim(), 'p_mandatory': mandatory,
     }), 'Update published');
-    if (done) _link.clear();
   }
 
   @override
   Widget content(List<Json> data) => page([
-    TextField(controller: _link, style: inputStyle, keyboardType: TextInputType.url, autocorrect: false, decoration: const InputDecoration(hintText: 'Link to the new APK')),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: working ? null : _publish,
-      child: Text(_progress != null ? 'Checking the file ${(_progress! * 100).round()}%' : 'Publish a new version'),
-    ),
-    const SizedBox(height: 18),
-    if (data.isEmpty) const _Empty('No updates yet', 'Paste a link to an APK and every student gets it inside the app.'),
+    if (_build != null)
+      _Card(color: burgundy, children: [
+        Text('Version ${_build!['version_name']} is ready', style: title(26)),
+        if ('${_build!['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_build!['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: working ? null : () => _publish(_build!),
+          child: Text(_progress != null ? 'Checking the file ${(_progress! * 100).round()}%' : 'Publish to students'),
+        ),
+      ]),
+    if (data.isEmpty && _build == null) const _Empty('No updates yet', 'A new version shows up here by itself, ready for you to publish.'),
     for (final r in data)
       _Card(children: [
         Text('Version ${r['version_name']}', style: title(24)),

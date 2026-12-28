@@ -22,6 +22,8 @@ class FirebaseBackend implements Backend {
 
   /// Apps Script address that e-mails the admins; empty means no e-mail.
   static const notifyUrl = String.fromEnvironment('NOTIFY_URL');
+  /// Where release.sh puts each new build for the admin to publish.
+  static const _builds = 'https://raw.githubusercontent.com/Fares3993/the-joker/apk/latest.json';
   static const _online = GetOptions(source: Source.server);
 
   final _db = FirebaseFirestore.instance;
@@ -139,6 +141,11 @@ class FirebaseBackend implements Backend {
       case 'admin_releases':
         final all = await _db.collection('releases').orderBy('version_code', descending: true).get(_online);
         return [for (final d in all.docs) d.data()];
+      case 'admin_latest_build':
+        final res = await http.get(Uri.parse(_builds)).timeout(const Duration(seconds: 20));
+        if (res.statusCode == 404) return null;
+        if (res.statusCode != 200) throw Exception('builds ${res.statusCode}');
+        return jsonDecode(utf8.decode(res.bodyBytes));
       case 'admin_publish':
         final last = await _db.collection('releases').orderBy('version_code', descending: true).limit(1).get(_online);
         if (last.docs.isNotEmpty && last.docs.first['version_code'] >= p['p_version_code']) throw Exception('old_version');

@@ -110,6 +110,15 @@ void main() {
     await t.tap(find.text('Block').last);
     await settle(t);
     expect(find.text('Unblock'), findsOneWidget);
+    await t.tap(find.text('Updates'));
+    await settle(t);
+    expect(find.text('Version 1.0.1 is ready'), findsOneWidget);
+    await shot(t, '9-admin-updates');
+    b.releases.add({'version_code': 2, 'version_name': '1.0.1', 'notes': '', 'mandatory': false});
+    await t.fling(find.text('Publish to students'), const Offset(0, 400), 1000);
+    await settle(t);
+    await settle(t);
+    expect(find.text('Publish to students'), findsNothing, reason: 'already published');
     await t.tap(find.text('Settings'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'friend@gmail.com');

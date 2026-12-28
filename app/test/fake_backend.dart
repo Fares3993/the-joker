@@ -116,6 +116,8 @@ class FakeBackend implements Backend {
         blocks.removeWhere((x) => x['email'] == p['p_email']);
       case 'admin_releases':
         return releases;
+      case 'admin_latest_build':
+        return {'version_code': 2, 'version_name': '1.0.1', 'url': 'https://example.com/a.apk', 'sha256': 'a' * 64, 'notes': 'Faster updates.'};
       case 'admin_publish':
         releases.insert(0, {'version_code': p['p_version_code'], 'version_name': p['p_version_name'], 'notes': p['p_notes'], 'mandatory': p['p_mandatory']});
       case 'admin_set_mandatory':

@@ -19,9 +19,9 @@
 Follow the first lines of `notify/Code.gs`, then add `--dart-define=NOTIFY_URL=<address>` to the build.
 
 ## Releasing an update
-1. Raise the number after `+` in `app/pubspec.yaml` (e.g. `1.1.0+2`) and build.
-2. Upload the APK to a **public** GitHub repository that holds only APKs: Releases > Draft a new release.
-3. Copy the APK's link, then in the app: Updates > paste > Publish. The app downloads and checks it first.
+1. Raise `version` in `app/pubspec.yaml`, both parts (e.g. `1.1.0+3`), and commit.
+2. `./release.sh "What is new"` builds, checks and uploads the APK to the `apk` branch.
+3. In the app, Updates shows the new version: publish it as optional or required.
 
 Install a required update on your own phone before publishing it. If a release is bad, Withdraw it.
 
