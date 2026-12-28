@@ -324,14 +324,7 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 28),
               Text('Your levels', style: title(27)),
               const SizedBox(height: 18),
-              for (var i = 0; i < levels.length; i += 2)
-                IntrinsicHeight(
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Expanded(child: _LevelCard(levels[i], open.contains(levels[i].number))),
-                    const SizedBox(width: 14),
-                    Expanded(child: _LevelCard(levels[i + 1], open.contains(levels[i + 1].number))),
-                  ]),
-                ),
+              for (final l in levels) _LevelCard(l, open.contains(l.number)),
             ]),
           );
         }))),
@@ -370,7 +363,6 @@ class _LevelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final picture = AspectRatio(aspectRatio: 360 / 260, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true));
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Semantics(
@@ -382,23 +374,35 @@ class _LevelCard extends StatelessWidget {
             onTap: () => open
                 ? Navigator.push(context, MaterialPageRoute<void>(builder: (_) => LevelScreen(level)))
                 : toast(context, '${level.name} is locked. Your teacher opens it for you.'),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (open) picture else Stack(alignment: Alignment.center, children: [
-                Opacity(opacity: .5, child: picture),
-                const CircleAvatar(radius: 22, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 22)),
-              ]),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 13),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Level ${level.number}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: open ? gold : soft)),
-                  const SizedBox(height: 3),
-                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text.rich(
-                    TextSpan(text: level.name, children: [
-                      if (level.subtitle != null) TextSpan(text: '  ${level.subtitle}', style: title(14, soft)),
-                    ]),
-                    style: title(21, open ? cream : soft),
-                  )),
-                ]),
+            child: Stack(children: [
+              // The picture fills the right side and melts into the card.
+              Positioned(
+                top: 0, bottom: 0, right: 0, width: 184,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) => const LinearGradient(colors: [Colors.transparent, Colors.black], stops: [0, .42]).createShader(r),
+                  child: Opacity(opacity: open ? 1 : .45, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 124),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Level ${level.number}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: open ? gold : soft)),
+                        const SizedBox(height: 5),
+                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(level.name, style: title(26, open ? cream : soft))),
+                        if (level.subtitle != null) Text(level.subtitle!, style: title(15, soft).copyWith(height: 1.5)),
+                      ]),
+                    ),
+                    SizedBox(
+                      width: 146,
+                      child: open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23))),
+                    ),
+                  ]),
+                ),
               ),
             ]),
           ),
