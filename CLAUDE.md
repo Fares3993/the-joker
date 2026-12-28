@@ -7,6 +7,8 @@
   2. Only when the owner says to upload it: push `main`, run `./release.sh "What is new"`, then give the share link:
      https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker.apk
 - Uploading offers the version to every student at once, as optional. Only the owner makes it required, in the app (Updates).
+- Version names: 1.0.x now; from version 2 on they read 2.01, 2.02, ... Write those as `2.0.1`, `2.0.2` in pubspec;
+  `./release.sh --name` prints the shown name. Pass it as `--build-name` when building a trial APK.
 - Building needs `app/android/release.jks`, `app/android/key.properties` and `app/android/app/google-services.json`.
   They are not in this public repo: ask the owner for them, never commit them, never create a new key.
 - A change to `firebase/firestore.rules` only takes effect when the owner pastes it in the Firebase console.

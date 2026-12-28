@@ -3,12 +3,15 @@
 # usage: ./release.sh "What is new"      needs the signing key and google-services.json
 set -euo pipefail
 cd "$(dirname "$0")"
-notes=${1:?say what is new}
 version=$(sed -n 's/^version: //p' app/pubspec.yaml); name=${version%+*}; code=${version#*+}
+# From version 2 the owner wants 2.01, 2.02, ... pubspec cannot hold that, so 2.0.1 there means 2.01.
+if [[ $name =~ ^([2-9]|[1-9][0-9]+)\.0\.([0-9]+)$ ]]; then name=$(printf "%s.%02d" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"); fi
+[ "${1:-}" != --name ] || { echo "$name"; exit 0; }
+notes=${1:?say what is new}
 signer=b09d27888d7beaf943eac476206aa98cff6795cc754ee6952ebf60a57197855c
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 
-(cd app && flutter build apk --release --target-platform android-arm,android-arm64)
+(cd app && flutter build apk --release --target-platform android-arm,android-arm64 --build-name "$name")
 apk=app/build/app/outputs/flutter-apk/app-release.apk
 # A wrong key or number would produce an update that no phone accepts.
 [[ $("$tools/apksigner" verify --print-certs "$apk") == *"$signer"* ]] || { echo "wrong signing key"; exit 1; }
