@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'backend.dart';
+import 'course.dart';
+import 'sheet.dart';
 import 'student.dart';
 import 'theme.dart';
 import 'update.dart';
@@ -13,7 +15,8 @@ typedef Json = Map<String, dynamic>;
 List<Json> _list(dynamic v) => [for (final x in v as List) Json.from(x as Map)];
 
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key, required this.api, required this.isOwner, required this.email, this.update});
+  const AdminScreen({super.key, required this.levels, required this.api, required this.isOwner, required this.email, this.update});
+  final List<Level> levels;
   final Backend api;
   final bool isOwner;
   final String email;
@@ -28,10 +31,10 @@ class _AdminScreenState extends State<AdminScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       backgroundColor: stage, foregroundColor: cream, toolbarHeight: 68,
-      title: Text(const ['Requests', 'Students', 'Updates', 'Settings'][_tab], style: title(30)),
+      title: Text(const ['Requests', 'Students', 'Levels', 'Updates', 'Settings'][_tab], style: title(30)),
       actions: [
         TextButton(
-          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeScreen(name: 'Teacher', open: {for (final l in levels) l.number}))),
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeScreen(name: 'Teacher', levels: widget.levels, open: {for (final l in widget.levels) l.id}))),
           child: const Text('View course'),
         ),
         const SizedBox(width: 8),
@@ -41,9 +44,10 @@ class _AdminScreenState extends State<AdminScreen> {
       if (widget.update != null) UpdateBanner(update: widget.update!),
       Expanded(
         child: switch (_tab) {
-          0 => _Requests(widget.api),
-          1 => _Students(widget.api),
-          2 => _Updates(widget.api),
+          0 => _Requests(widget.api, widget.levels),
+          1 => _Students(widget.api, widget.levels),
+          2 => _Levels(widget.api),
+          3 => _Updates(widget.api),
           _ => _Settings(widget.api, widget.isOwner, widget.email),
         },
       ),
@@ -53,6 +57,7 @@ class _AdminScreenState extends State<AdminScreen> {
       destinations: const [
         NavigationDestination(icon: Icon(Icons.notifications_outlined), label: 'Requests'),
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'Students'),
+        NavigationDestination(icon: Icon(Icons.layers_outlined), label: 'Levels'),
         NavigationDestination(icon: Icon(Icons.system_update_outlined), label: 'Updates'),
         NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
       ],
@@ -200,7 +205,8 @@ String whatsappNumber(String phone) {
 // ---------- requests ----------
 
 class _Requests extends StatefulWidget {
-  const _Requests(this.api);
+  const _Requests(this.api, this.levels);
+  final List<Level> levels;
   final Backend api;
   @override
   State<_Requests> createState() => _RequestsState();
@@ -256,11 +262,13 @@ class _RequestsState extends _TabState<_Requests, Json> {
 
   @override
   Widget content(Json data) {
-    final items = _list(data['items']);
+    final items = _list(data['items']), grades = _list(data['grades'] ?? const []);
     final open = items.where((r) => r['status'] != 'rejected'), declined = items.where((r) => r['status'] == 'rejected');
     return page([
-      if (open.isEmpty) const _Empty('No requests waiting', 'When someone tries to get in, they show up here.'),
+      if (open.isEmpty && grades.isEmpty) const _Empty('No requests waiting', 'New students and grade changes show up here.'),
       for (final r in open) _request(r, data['period']),
+      if (grades.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 12, 4, 12), child: Text('Grade changes', style: title(22))),
+      for (final g in grades) _gradeChange(g),
       if (declined.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 20, 4, 12), child: Text('Declined', style: title(22))),
       for (final r in declined)
         _Card(children: [
@@ -268,6 +276,41 @@ class _RequestsState extends _TabState<_Requests, Json> {
           const SizedBox(height: 12),
           OutlinedButton(onPressed: working ? null : () => _decide(r, true), child: const Text('Approve after all')),
         ]),
+    ]);
+  }
+
+  Widget _gradeChange(Json g) {
+    final level = widget.levels.where((l) => l.id == g['level']).firstOrNull, change = g['grades'] as Map, old = g['old'] as Map;
+    Future<void> decide(bool approve) => act(() async {
+      final done = await api.call('admin_decide_grades', {
+        'p_user_id': g['user_id'], 'p_level': g['level'], 'p_lecture': g['lecture'], 'p_grades': change, 'p_approve': approve,
+      });
+      if (done != true && mounted) toast(context, 'This request has changed. Check it again.');
+    });
+    return _Card(children: [
+      ..._person({'full_name': g['full_name'], 'student_no': g['student_no'], 'email': g['email']}),
+      const SizedBox(height: 8),
+      Text('${level == null ? 'A deleted level' : 'Level ${level.number}: ${level.name}'}, lecture ${g['lecture']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      for (final a in activities)
+        if (change.containsKey(a.key))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Icon(a.icon, color: gold, size: 20),
+              const SizedBox(width: 10),
+              Expanded(child: Text(a.name, style: const TextStyle(fontSize: 15))),
+              Text(gradeText(old[a.key]), style: title(16, soft)),
+              const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward, size: 15, color: soft)),
+              Text(gradeText(change[a.key]), style: title(20, gold)),
+            ]),
+          ),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: FilledButton(onPressed: working ? null : () => decide(true), child: const Text('Approve'))),
+        const SizedBox(width: 10),
+        Expanded(child: OutlinedButton(onPressed: working ? null : () => decide(false), child: const Text('Decline'))),
+      ]),
     ]);
   }
 
@@ -338,7 +381,8 @@ class _RequestsState extends _TabState<_Requests, Json> {
 // ---------- students ----------
 
 class _Students extends StatefulWidget {
-  const _Students(this.api);
+  const _Students(this.api, this.levels);
+  final List<Level> levels;
   final Backend api;
   @override
   State<_Students> createState() => _StudentsState();
@@ -352,10 +396,40 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
   @override
   Future<(List<Json>, List<Json>)> fetch() async => (_list(await api.call('admin_users')), _list(await api.call('admin_blocks')));
 
+  /// Without levels that were deleted.
+  Set<int> _openOf(Json u) => {for (final l in widget.levels) l.id}.intersection(openLevels(u));
+
+  Future<void> _openRecord(Json u) async {
+    final level = await showModalBottomSheet<Level>(
+      context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true,
+      builder: (c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Padding(padding: EdgeInsets.fromLTRB(22, 22, 22, 10), child: Text('Progress record: choose a level', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+        Flexible(
+          child: Material(
+            color: card,
+            child: ListView(shrinkWrap: true, padding: EdgeInsets.only(bottom: 12 + MediaQuery.paddingOf(c).bottom), children: [
+              for (final l in widget.levels)
+                ListTile(
+                  dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 22), leading: _Thumb(l.picture),
+                  title: Text('${l.number}. ${l.name}', style: const TextStyle(fontSize: 16)),
+                  trailing: Icon(_openOf(u).contains(l.id) ? Icons.chevron_right : Icons.lock_outline, color: soft),
+                  onTap: () => Navigator.pop(c, l),
+                ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+    if (level == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute<void>(
+      builder: (_) => SheetScreen(api: api, level: level, userId: u['user_id'], name: u['full_name'], studentNo: u['student_no'], next: widget.levels.elementAtOrNull(level.number), admin: true),
+    ));
+  }
+
   Future<void> _editLevels(Json u) async {
     final chosen = await showModalBottomSheet<Set<int>>(
       context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true,
-      builder: (_) => _LevelPicker(name: u['full_name'], open: openLevels(u)),
+      builder: (_) => _LevelPicker(levels: widget.levels, name: u['full_name'], open: _openOf(u)),
     );
     if (chosen == null) return;
     await act(() => api.call('admin_set_levels', {'p_user_id': u['user_id'], 'p_levels': chosen.toList()..sort()}), 'Levels saved');
@@ -394,10 +468,16 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
             style: const TextStyle(fontSize: 14),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: working ? null : () => _editLevels(u),
-            icon: const Icon(Icons.lock_open, color: ink), label: Text('Levels: ${openLevels(u).length} of ${levels.length} open'),
-          ),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: () => _openRecord(u),
+              icon: const Icon(Icons.fact_check_outlined, color: ink), label: const Text('Grades'),
+            ),
+            OutlinedButton.icon(
+              onPressed: working ? null : () => _editLevels(u),
+              icon: const Icon(Icons.lock_open, color: gold), label: Text('Levels: ${_openOf(u).length} of ${widget.levels.length} open'),
+            ),
+          ]),
           SwitchListTile(
             contentPadding: EdgeInsets.zero, title: const Text('Allow screenshots'), value: u['screenshots'] == true,
             onChanged: working ? null : (on) => act(() => api.call('admin_set_screenshots', {'p_user_id': u['user_id'], 'p_allow': on})),
@@ -436,7 +516,8 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
 }
 
 class _LevelPicker extends StatefulWidget {
-  const _LevelPicker({required this.name, required this.open});
+  const _LevelPicker({required this.levels, required this.name, required this.open});
+  final List<Level> levels;
   final String name;
   final Set<int> open;
   @override
@@ -445,6 +526,7 @@ class _LevelPicker extends StatefulWidget {
 
 class _LevelPickerState extends State<_LevelPicker> {
   late final _open = {...widget.open};
+  List<Level> get levels => widget.levels;
 
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -453,7 +535,7 @@ class _LevelPickerState extends State<_LevelPicker> {
       child: Row(children: [
         Expanded(child: Text('Levels for ${widget.name}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
         TextButton(
-          onPressed: () => setState(() => _open.length == levels.length ? _open.clear() : _open.addAll([for (final l in levels) l.number])),
+          onPressed: () => setState(() => _open.length == levels.length ? _open.clear() : _open.addAll([for (final l in levels) l.id])),
           child: Text(_open.length == levels.length ? 'Close all' : 'Open all'),
         ),
       ]),
@@ -465,10 +547,10 @@ class _LevelPickerState extends State<_LevelPicker> {
           for (final l in levels)
             SwitchListTile(
               dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 22),
-              secondary: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset(l.image, width: 52, height: 38, fit: BoxFit.cover, excludeFromSemantics: true)),
+              secondary: _Thumb(l.picture),
               title: Text('${l.number}. ${l.name}', style: const TextStyle(fontSize: 16)),
-              value: _open.contains(l.number),
-              onChanged: (on) => setState(() => on ? _open.add(l.number) : _open.remove(l.number)),
+              value: _open.contains(l.id),
+              onChanged: (on) => setState(() => on ? _open.add(l.id) : _open.remove(l.id)),
             ),
         ]),
       ),
@@ -478,6 +560,165 @@ class _LevelPickerState extends State<_LevelPicker> {
       child: FilledButton(onPressed: () => Navigator.pop(context, _open), child: const Text('Save')),
     ),
   ]);
+}
+
+class _Thumb extends StatelessWidget {
+  const _Thumb(this.picture, {this.width = 52});
+  final String picture;
+  final double width;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: Image.asset(pictureAsset(picture), width: width, height: width * 260 / 360, fit: BoxFit.cover, excludeFromSemantics: true),
+  );
+}
+
+// ---------- levels ----------
+
+class _Levels extends StatefulWidget {
+  const _Levels(this.api);
+  final Backend api;
+  @override
+  State<_Levels> createState() => _LevelsState();
+}
+
+class _LevelsState extends _TabState<_Levels, Json> {
+  @override
+  Backend get api => widget.api;
+  @override
+  Future<Json> fetch() async => Json.from(await api.call('course'));
+
+  Future<void> _save(int last, List<Json> items, String done) =>
+      act(() => api.call('admin_set_course', {'p_course': {'last': last, 'items': items}}), done);
+
+  /// Adds a level, or changes [old].
+  Future<void> _edit(Json data, [Json? old]) async {
+    final made = await showModalBottomSheet<Json>(
+      context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true, builder: (_) => _LevelForm(old, _before(data, old)),
+    );
+    if (made == null) return;
+    final items = _list(data['items']);
+    if (old != null) return _save(data['last'], [for (final l in items) l['id'] == old['id'] ? {...l, ...made} : l], 'Level saved');
+    // A deleted level's ID is never used again, or its old grades would come back.
+    final id = (data['last'] as int) + 1;
+    await _save(id, [...items, {'id': id, ...made}], 'Level added. Open it for students in Students.');
+  }
+
+  /// The name of the level before [level], or before a new one.
+  String? _before(Json data, Json? level) {
+    final items = _list(data['items']), i = level == null ? items.length : items.indexWhere((l) => l['id'] == level['id']);
+    return i > 0 ? items[i - 1]['name'] : null;
+  }
+
+  Future<void> _delete(Json data, Json level) async {
+    if (!await confirm(context, 'Delete ${level['name']}?', 'It disappears for every student, with the grades in it. The levels after it move up by one.', 'Delete')) return;
+    await _save(data['last'], [for (final l in _list(data['items'])) if (l['id'] != level['id']) l], 'Level deleted');
+  }
+
+  @override
+  Widget content(Json data) {
+    final items = _list(data['items']);
+    return page([
+      FilledButton.icon(onPressed: working ? null : () => _edit(data), icon: const Icon(Icons.add, color: ink), label: const Text('Add level')),
+      const SizedBox(height: 14),
+      if (items.isEmpty) const _Empty('No levels', 'Add the first one.'),
+      for (final (i, l) in items.indexed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            color: card, clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: cardLine)),
+            child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6), leading: _Thumb(l['picture'], width: 72),
+              title: Text(l['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              subtitle: Text(['Level ${i + 1}', if (i > 0 && l['need'] != null) 'opens at ${l['need']} points', if ('${l['subtitle'] ?? ''}'.isNotEmpty) l['subtitle']].join(', '), style: const TextStyle(color: soft)),
+              onTap: working ? null : () => _edit(data, l),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'Edit ${l['name']}', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: working ? null : () => _edit(data, l)),
+                IconButton(tooltip: 'Delete ${l['name']}', icon: const Icon(Icons.delete_outline, color: warn), onPressed: working ? null : () => _delete(data, l)),
+              ]),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _LevelForm extends StatefulWidget {
+  const _LevelForm(this.old, this.before);
+  final Json? old;
+
+  /// The level whose points can open this one; null for the first.
+  final String? before;
+  @override
+  State<_LevelForm> createState() => _LevelFormState();
+}
+
+class _LevelFormState extends State<_LevelForm> {
+  late final _name = TextEditingController(text: widget.old?['name']), _subtitle = TextEditingController(text: widget.old?['subtitle']),
+      _need = TextEditingController(text: '${widget.old?['need'] ?? ''}');
+  String? _error;
+  late String _picture = widget.old?['picture'] ?? pictures.first;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _subtitle.dispose();
+    _need.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final t = latinDigits(_need.text.trim()), need = int.tryParse(t);
+    if (t.isNotEmpty && (need == null || need < 1 || need > 100000)) return setState(() => _error = 'Points must be a whole number above 0.');
+    Navigator.pop(context, <String, dynamic>{'name': _name.text.trim(), 'subtitle': _subtitle.text.trim(), 'picture': _picture, 'need': need});
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: EdgeInsets.fromLTRB(22, 24, 22, 18 + MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Text(widget.old == null ? 'New level' : 'Edit level', style: title(24, gold)),
+      const SizedBox(height: 18),
+      TextField(controller: _name, style: inputStyle, maxLength: 24, textCapitalization: TextCapitalization.words, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Level name', counterText: '')),
+      const SizedBox(height: 10),
+      TextField(controller: _subtitle, style: inputStyle, maxLength: 24, decoration: const InputDecoration(hintText: 'Small text under the name (optional)', counterText: '')),
+      if (widget.before != null) ...[
+        const SizedBox(height: 18),
+        Text('Points needed in ${widget.before} to open it', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _need, style: inputStyle, keyboardType: TextInputType.number, maxLength: 6,
+          decoration: InputDecoration(hintText: 'Empty: only you open it', counterText: '', errorText: _error),
+        ),
+      ],
+      const SizedBox(height: 18),
+      const Text('Picture', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 10),
+      GridView.count(
+        crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 360 / 260,
+        children: [
+          for (final p in pictures)
+            Semantics(
+              button: true, selected: p == _picture, label: p,
+              child: GestureDetector(
+                onTap: () => setState(() => _picture = p),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(width: 2.5, color: p == _picture ? gold : Colors.transparent)),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset(pictureAsset(p), fit: BoxFit.cover, excludeFromSemantics: true)),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      FilledButton(
+        onPressed: _name.text.trim().isEmpty ? null : _done,
+        child: Text(widget.old == null ? 'Add level' : 'Save'),
+      ),
+    ]),
+  );
 }
 
 // ---------- updates ----------

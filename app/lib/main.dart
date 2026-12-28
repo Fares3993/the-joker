@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'admin.dart';
 import 'backend.dart';
+import 'course.dart';
 import 'firebase_backend.dart';
 import 'offline.dart';
 import 'student.dart';
@@ -168,7 +169,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   void _show(Map<String, dynamic> status, Map<String, dynamic>? update) {
     if (!mounted) return;
     // Losing access must also close any page opened on top of this one.
-    if (_status != null && (_status!['state'] != status['state'] || openLevels(_status!).difference(openLevels(status)).isNotEmpty) || update?['mandatory'] == true) {
+    Set<int> open(Map<String, dynamic> s) => s['state'] == 'active' ? {for (final l in levelsOf(s['course'])) l.id}.intersection(openLevels(s)) : {};
+    if (_status != null && (_status!['state'] != status['state'] || open(_status!).difference(open(status)).isNotEmpty) || update?['mandatory'] == true) {
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
     // Admins, and students an admin allowed it for.
@@ -200,8 +202,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       'need_name' => NameScreen(api: api, device: widget.device, email: s['email'], onDone: _refresh),
       'otp' => OtpScreen(api: api, device: widget.device, status: s, onDone: _refresh),
       'blocked' => BlockedScreen(onSignOut: api.signOut),
-      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], open: openLevels(s), update: _update, onSignOut: api.signOut),
-      'admin' => AdminScreen(api: api, isOwner: s['is_owner'], email: s['email'], update: _update),
+      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], api: api, levels: levelsOf(s['course']), open: openLevels(s), points: {for (final e in (s['points'] as Map? ?? const {}).entries) int.parse('${e.key}'): e.value as num}, update: _update, onSignOut: api.signOut),
+      'admin' => AdminScreen(api: api, levels: levelsOf(s['course']), isOwner: s['is_owner'], email: s['email'], update: _update),
       _ => LoginScreen(api: api),
     };
   }

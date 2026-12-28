@@ -4,11 +4,13 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
 import 'backend.dart';
 import 'builds.dart';
+import 'course.dart';
 
 typedef _Doc = Map<String, dynamic>;
 
@@ -53,12 +55,14 @@ class FirebaseBackend implements Backend {
       s.cancel();
     }
     _mine.clear();
+    _watchingGrades = false;
     if (_auth.currentUser != null) {
       _mine.addAll([
         _onChange(_doc('users', _user.uid).snapshots()),
         _onChange(_doc('requests', _user.uid).snapshots()),
         _onChange(_doc('blocks', _email).snapshots()),
         _onChange(_doc('admins', _email).snapshots()),
+        _onChange(_doc('settings', 'levels').snapshots()),
       ]);
     }
     _changes.add(null);
@@ -143,7 +147,30 @@ class FirebaseBackend implements Backend {
         for (final c in _perUser) {
           b.delete(_doc(c, uid));
         }
+        for (final c in ['sheets', 'grade_changes']) {
+          for (final d in await _ofUser(c, uid)) {
+            b.delete(d.reference);
+          }
+        }
         return b.commit();
+      case 'course':
+        return _course();
+      case 'admin_set_course':
+        return _setCourse(_Doc.from(p['p_course']));
+      case 'sheet':
+        return _sheet(uid!, p['p_level']);
+      case 'admin_save_sheet':
+        return _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes']));
+      case 'admin_decide_grades':
+        return _decideGrades(p);
+      case 'suggest_grades':
+        final me = (await _get('users', _user.uid))!;
+        return _change(p).set({
+          'uid': _user.uid, 'email': _email, 'full_name': me['full_name'], 'student_no': me['student_no'],
+          'level': p['p_level'], 'lecture': p['p_lecture'], 'grades': p['p_grades'], 'status': 'pending', 'at': _now,
+        });
+      case 'withdraw_grades':
+        return _change(p).delete();
       case 'admin_set_levels':
         return _doc('users', uid!).update({'levels': p['p_levels']});
       case 'admin_set_screenshots':
@@ -190,6 +217,119 @@ class FirebaseBackend implements Backend {
     throw ArgumentError(fn);
   }
 
+  // ---------- course and grades ----------
+
+  Future<_Doc> _course() async {
+    try {
+      return await _get('settings', 'levels') ?? defaultCourse();
+    } catch (e) {
+      if (!_denied(e)) rethrow;
+      return defaultCourse(); // rules from before levels could be edited
+    }
+  }
+
+  DocumentReference<_Doc> _change(_Doc p) => _doc('grade_changes', '${p['p_user_id']}_${p['p_level']}_${p['p_lecture']}');
+
+  Future<List<QueryDocumentSnapshot<_Doc>>> _ofUser(String col, String uid) async {
+    try {
+      return (await _db.collection(col).where('uid', isEqualTo: uid).get(_online)).docs;
+    } catch (e) {
+      if (!_denied(e)) rethrow;
+      return const []; // rules from before there were grades
+    }
+  }
+
+  Future<_Doc> _sheet(String uid, int level) async {
+    final saved = _get('sheets', '${uid}_$level');
+    final changes = await _db.collection('grade_changes').where('uid', isEqualTo: uid).where('level', isEqualTo: level).get(_online);
+    return {
+      'lectures': (await saved)?['lectures'] ?? <String, dynamic>{},
+      'changes': {for (final d in changes.docs) '${d['lecture']}': {'grades': d['grades'], 'status': d['status']}},
+    };
+  }
+
+  /// Only what changed, so two people editing do not undo each other.
+  _Doc _sheetPart(_Doc p, Map? grades, Map? notes) {
+    _Doc part(Map m) => {for (final e in m.entries) e.key as String: e.value == null || e.value == '' ? FieldValue.delete() : e.value};
+    return {
+      'uid': p['p_user_id'], 'level': p['p_level'],
+      'lectures': {
+        '${p['p_lecture']}': {
+          if (grades != null && grades.isNotEmpty) 'grades': part(grades),
+          if (notes != null && notes.isNotEmpty) 'notes': part(notes),
+        },
+      },
+    };
+  }
+
+  /// Saves grades, and opens the next level when they bring the student to its points.
+  /// Only then: a level an admin closed later stays closed.
+  Future<void> _writeSheet(Transaction t, _Doc p, Map? grades, Map? notes) async {
+    final uid = p['p_user_id'] as String, id = p['p_level'] as int, ref = _doc('sheets', '${uid}_$id');
+    final old = (await t.get(ref)).data()?['lectures'] as Map? ?? {};
+    final now = jsonDecode(jsonEncode(old)) as Map;
+    mergeSheet({'lectures': now}, p['p_lecture'], grades, notes);
+    final course = levelsOf((await t.get(_doc('settings', 'levels'))).data());
+    final earned = earnedLevels(course, {id: pointsIn(now)}).difference(earnedLevels(course, {id: pointsIn(old)}));
+    final user = await t.get(_doc('users', uid));
+    if (!user.exists) throw Exception('not_found');
+    t.set(ref, _sheetPart(p, grades, notes), SetOptions(merge: true));
+    _open(t, user, earned);
+  }
+
+  void _open(Transaction t, DocumentSnapshot<_Doc> user, Set<int> earned) {
+    final open = openLevels(user.data()!);
+    if (!open.containsAll(earned)) t.update(user.reference, {'levels': [...open, ...earned]..sort()});
+  }
+
+  /// Students who already have the points a changed level now asks for get it at once.
+  Future<void> _setCourse(_Doc course) async {
+    final before = levelsOf(await _course()), after = levelsOf(course);
+    if (after.any((l) => l.need != null)) {
+      final points = <String, Map<int, num>>{};
+      for (final d in (await _db.collection('sheets').get(_online)).docs) {
+        (points[d['uid']] ??= {})[d['level']] = pointsIn(d['lectures'] as Map);
+      }
+      for (final e in points.entries) {
+        final earned = earnedLevels(after, e.value).difference(earnedLevels(before, e.value));
+        if (earned.isEmpty) continue;
+        await _db.runTransaction((t) async {
+          final user = await t.get(_doc('users', e.key));
+          if (user.exists) _open(t, user, earned);
+        });
+      }
+    }
+    await _doc('settings', 'levels').set(course); // last, so a retry after a cut finds the same work
+  }
+
+  Future<_Doc> _points() async => {
+    for (final d in await _ofUser('sheets', _user.uid)) '${d['level']}': pointsIn(d['lectures'] as Map),
+  };
+
+  Future<bool> _decideGrades(_Doc p) => _db.runTransaction((t) async {
+    final change = (await t.get(_change(p))).data();
+    // The student may have sent other grades since the admin looked.
+    if (change?['status'] != 'pending' || !mapEquals(change!['grades'] as Map, p['p_grades'] as Map)) return false;
+    if (p['p_approve']) {
+      await _writeSheet(t, p, change['grades'], null);
+      t.delete(_change(p));
+    } else {
+      t.update(_change(p), {'status': 'declined'});
+    }
+    return true;
+  });
+
+  bool _watchingGrades = false;
+
+  /// So a decision reaches the student at once.
+  void _watchGrades() {
+    if (_watchingGrades) return;
+    _watchingGrades = true;
+    for (final c in ['sheets', 'grade_changes']) {
+      _mine.add(_onChange(_db.collection(c).where('uid', isEqualTo: _user.uid).snapshots()));
+    }
+  }
+
   // ---------- student ----------
 
   Future<_Doc?> _checkUpdate(int current) async {
@@ -226,20 +366,22 @@ class FirebaseBackend implements Backend {
       if (await _get('requests', uid) != null) {
         await (_db.batch()..delete(_doc('requests', uid))..delete(_doc('codes', uid))).commit();
       }
-      return {'state': 'admin', 'is_owner': owner, 'email': email};
+      return {'state': 'admin', 'is_owner': owner, 'email': email, 'course': await _course()};
     }
     if (found[1] != null || found[2] != null) return {'state': 'blocked'};
     final user = found[3];
     if (user == null) return {'state': 'need_name', 'email': email};
 
     final session = await _session(), bound = user['session'] as int?;
-    final active = {'state': 'active', 'full_name': user['full_name'], 'student_no': user['student_no'], 'screenshots': user['screenshots'] == true, 'levels': user['levels'], 'email': email};
+    final course = bound == null ? null : await _course();
+    final active = {'state': 'active', 'course': course, 'full_name': user['full_name'], 'student_no': user['student_no'], 'screenshots': user['screenshots'] == true, 'levels': user['levels'], 'email': email};
     if (bound == session) {
       final seen = user['last_seen'] as Timestamp?;
       if (seen == null || DateTime.now().difference(seen.toDate()).inHours >= 12) {
         unawaited(_doc('users', uid).update({'last_seen': _now}).catchError((Object _) {}));
       }
-      return active;
+      _watchGrades();
+      return {...active, 'points': await _points()};
     }
     if (bound != null) {
       // Another phone was approved after this one signed in.
@@ -249,7 +391,8 @@ class FirebaseBackend implements Backend {
               ..set(_doc('devices', uid), {'device_id': device, 'session': session})
               ..update(_doc('users', uid), {'session': session, 'last_seen': _now}))
             .commit();
-        return active; // same phone, new sign-in
+        _watchGrades();
+        return {...active, 'points': await _points()}; // same phone, new sign-in
       } catch (e) {
         if (!_denied(e)) rethrow;
       }
@@ -396,6 +539,8 @@ class FirebaseBackend implements Backend {
     _tabReady = null;
     _reqs = {};
     _codes = {};
+    _gradeChanges = [];
+    _oldSheets.clear();
     _issuedAt.clear();
   }
 
@@ -433,7 +578,24 @@ class FirebaseBackend implements Backend {
         got();
       }, onError: fail),
     ]);
+    _tab.add(_db.collection('grade_changes').where('status', isEqualTo: 'pending').snapshots().listen((s) {
+      _gradeChanges = s.docs;
+      _oldSheets.clear();
+    }, onError: (Object _) {})); // new sign-ins must work even if this does not
     return ready.future;
+  }
+
+  List<QueryDocumentSnapshot<_Doc>> _gradeChanges = [];
+  final _oldSheets = <String, Future<_Doc?>>{};
+
+  Future<_Doc> _gradeRequest(_Doc c) async {
+    final id = '${c['uid']}_${c['level']}';
+    final sheet = await (_oldSheets[id] ??= _get('sheets', id));
+    return {
+      'user_id': c['uid'], 'full_name': c['full_name'], 'email': c['email'], 'student_no': c['student_no'],
+      'level': c['level'], 'lecture': c['lecture'], 'grades': c['grades'],
+      'old': sheet?['lectures']?['${c['lecture']}']?['grades'] ?? <String, dynamic>{},
+    };
   }
 
   int _msLeft(String uid) {
@@ -482,7 +644,7 @@ class FirebaseBackend implements Backend {
     ];
     int at(_Doc r) => (r['created_at'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
     items.sort((a, b) => at(b).compareTo(at(a)));
-    return {'period': _otpPeriod, 'items': items};
+    return {'period': _otpPeriod, 'items': items, 'grades': await Future.wait([for (final d in _gradeChanges) _gradeRequest(d.data())])};
   }
 
   Future<bool> _decide(String uid, String device, bool approve) async {

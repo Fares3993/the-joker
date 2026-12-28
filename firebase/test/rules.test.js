@@ -2,7 +2,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const now = serverTimestamp;
 let env;
@@ -221,7 +221,6 @@ test('a student opens only the levels an admin opened', async () => {
   await no(content(ali(), 2));
   await no(content(ali(), 'x'));
   await no(set(ali(), [1, 2]));
-  await no(set(owner(), [1, 13]));
   await no(set(owner(), 'all'));
   await yes(set(owner(), [2, 12]));
   await yes(content(ali(), 2));
@@ -231,4 +230,62 @@ test('a student opens only the levels an admin opened', async () => {
   await no(content(ali(), 2));
   await yes(content(owner(), 7));
   await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() }));
+});
+test('only admins change the levels, and IDs never go back', async () => {
+  await join();
+  const course = (last) => ({ last, items: [{ id: 1, name: 'Roots' }] });
+  const at = (db) => doc(db, 'settings/levels');
+  await no(setDoc(at(ali()), course(12)));
+  await yes(setDoc(at(owner()), course(13)));
+  await no(setDoc(at(owner()), course(12)));
+  await no(setDoc(at(owner()), { last: 14, items: 'x' }));
+  await yes(getDoc(at(ali())));
+});
+test('progress records: admins write, a student reads only their own', async () => {
+  await join();
+  const sheet = (x = {}) => ({ uid: 'ali', level: 1, lectures: { 1: { grades: { exam: 40 } } }, ...x });
+  const mine = (db) => getDocs(query(collection(db, 'sheets'), where('uid', '==', 'ali')));
+  await yes(getDoc(doc(ali(), 'sheets/ali_1'))); // not there yet
+  await no(setDoc(doc(ali(), 'sheets/ali_1'), sheet()));
+  await no(setDoc(doc(owner(), 'sheets/ali_2'), sheet()));
+  await yes(setDoc(doc(owner(), 'sheets/ali_1'), sheet(), { merge: true }));
+  await yes(setDoc(doc(owner(), 'sheets/bob_1'), sheet({ uid: 'bob' })));
+  await yes(getDoc(doc(ali(), 'sheets/ali_1')));
+  await yes(mine(ali()));
+  await no(getDoc(doc(ali(), 'sheets/bob_1')));
+  await no(getDocs(collection(ali(), 'sheets')));
+  await no(getDoc(doc(ali(101), 'sheets/ali_1'))); // another phone
+  await no(deleteDoc(doc(ali(), 'sheets/ali_1')));
+});
+test('a student suggests grades; only an admin can make them count', async () => {
+  await join();
+  const change = (x = {}) => ({ uid: 'ali', email: 'ali@gmail.com', full_name: 'Ali Omar Said', student_no: null, level: 1, lecture: 2, grades: { exam: 45.5, buzz: null }, status: 'pending', at: now(), ...x });
+  const put = (x, id = 'ali_1_2', db = ali()) => setDoc(doc(db, 'grade_changes/' + id), change(x));
+  await no(put({ grades: { exam: 51 } }));
+  await no(put({ grades: { exam: -1 } }));
+  await no(put({ grades: { exam: '40' } }));
+  await no(put({ grades: { other: 1 } }));
+  await no(put({ grades: {} }));
+  await no(put({ status: 'approved' }));
+  await no(put({ student_no: 1000 }));
+  await no(put({ full_name: 'Other Name Here' }));
+  await no(put({}, 'ali_1_3'));
+  await no(put({ level: 2 }, 'ali_2_2')); // closed level
+  await no(put({}, 'ali_1_2', ali(101)));
+  await yes(put({}));
+  await yes(put({ grades: { exam: 50, conversation: 50, performance: 100, translation: 50, buzz: 9, homework: 9, extra: 9 } }));
+  const q = (db) => getDocs(query(collection(db, 'grade_changes'), where('uid', '==', 'ali'), where('level', '==', 1)));
+  await yes(q(ali()));
+  await no(getDocs(collection(ali(), 'grade_changes')));
+  await no(q(as('bob', 'bob@gmail.com')));
+  await yes(getDocs(query(collection(owner(), 'grade_changes'), where('status', '==', 'pending'))));
+  await no(updateDoc(doc(owner(), 'grade_changes/ali_1_2'), { grades: { exam: 1 } }));
+  await yes(updateDoc(doc(owner(), 'grade_changes/ali_1_2'), { status: 'declined' }));
+  await no(deleteDoc(doc(as('bob', 'bob@gmail.com'), 'grade_changes/ali_1_2')));
+  await yes(deleteDoc(doc(ali(), 'grade_changes/ali_1_2')));
+  await yes(put({}));
+  const o = owner(), b = writeBatch(o);
+  b.set(doc(o, 'sheets/ali_1'), { uid: 'ali', level: 1, lectures: { 2: { grades: { exam: 45.5 } } } }, { merge: true });
+  b.delete(doc(o, 'grade_changes/ali_1_2'));
+  await yes(b.commit());
 });

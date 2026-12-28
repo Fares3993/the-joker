@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'backend.dart';
+import 'course.dart';
+import 'sheet.dart';
 import 'theme.dart';
 import 'update.dart';
 
@@ -284,27 +286,19 @@ const skills = [
   Skill('Grammar', Icons.article_outlined),
 ];
 
-class Level {
-  const Level(this.number, this.name, [this.subtitle]);
-  final int number;
-  final String name;
-  final String? subtitle;
-  String get image => 'assets/images/levels/${name.toLowerCase()}.webp';
-}
-
-const levels = [
-  Level(1, 'Roots'), Level(2, 'Steps'), Level(3, 'Spark', 'Luca'), Level(4, 'Flow'),
-  Level(5, 'Rise'), Level(6, 'Edge'), Level(7, 'Bridge'), Level(8, 'Shift'),
-  Level(9, 'Pulse'), Level(10, 'Glow'), Level(11, 'Thrive'), Level(12, 'Mastery'),
-];
-
-/// Everyone starts with level 1; an admin opens the rest. The server checks the same.
-Set<int> openLevels(Map<String, dynamic> person) => {...(person['levels'] as List? ?? const [1]).cast<int>()};
-
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.name, required this.open, this.studentNo, this.update, this.onSignOut});
+  const HomeScreen({super.key, required this.name, required this.levels, required this.open, this.api, this.points = const {}, this.studentNo, this.update, this.onSignOut});
   final String name;
+  final List<Level> levels;
+
+  /// IDs of the levels this person may open.
   final Set<int> open;
+
+  /// For a student, whose record is shown. Null when an admin is only looking at the course.
+  final Backend? api;
+
+  /// The student's points in each level, by ID.
+  final Map<int, num> points;
   final int? studentNo;
   final Map<String, dynamic>? update;
   final VoidCallback? onSignOut;
@@ -324,12 +318,21 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 28),
               Text('Your levels', style: title(27)),
               const SizedBox(height: 18),
-              for (final l in levels) _LevelCard(l, open.contains(l.number)),
+              if (levels.isEmpty) const Text('No levels yet.', style: _body),
+              for (final l in levels)
+                _LevelCard(l, open.contains(l.id), _goal(l), () => LevelScreen(l, record: api == null ? null : () => SheetScreen(api: api!, level: l, userId: api!.userId!, name: name, studentNo: studentNo, next: levels.elementAtOrNull(l.number)))),
             ]),
           );
         }))),
       ]),
     );
+  }
+
+  /// How far a closed level is from opening by itself.
+  ({num have, int need, String from})? _goal(Level l) {
+    if (l.need == null || open.contains(l.id)) return null;
+    final before = levels[l.number - 2];
+    return (have: points[before.id] ?? 0, need: l.need!, from: before.name);
   }
 
   Widget _header(BuildContext context) => Row(children: [
@@ -357,7 +360,9 @@ class HomeScreen extends StatelessWidget {
 }
 
 class _LevelCard extends StatelessWidget {
-  const _LevelCard(this.level, this.open);
+  const _LevelCard(this.level, this.open, this.goal, this.page);
+  final ({num have, int need, String from})? goal;
+  final Widget Function() page;
   final Level level;
   final bool open;
 
@@ -372,8 +377,8 @@ class _LevelCard extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: open ? gold : cardLine, width: open ? 1.5 : 1)),
           child: InkWell(
             onTap: () => open
-                ? Navigator.push(context, MaterialPageRoute<void>(builder: (_) => LevelScreen(level)))
-                : toast(context, '${level.name} is locked. Your teacher opens it for you.'),
+                ? Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page()))
+                : toast(context, goal == null ? '${level.name} is locked. Your teacher opens it for you.' : '${level.name} opens when you have ${goal!.need} points in ${goal!.from}.'),
             child: Stack(children: [
               // The picture fills the right side and melts into the card.
               Positioned(
@@ -394,7 +399,16 @@ class _LevelCard extends StatelessWidget {
                         Text('Level ${level.number}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: open ? gold : soft)),
                         const SizedBox(height: 5),
                         FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(level.name, style: title(26, open ? cream : soft))),
-                        if (level.subtitle != null) Text(level.subtitle!, style: title(15, soft).copyWith(height: 1.5)),
+                        if (level.subtitle.isNotEmpty) Text(level.subtitle, style: title(15, soft).copyWith(height: 1.5)),
+                        if (goal != null) ...[
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(value: (goal!.have / goal!.need).clamp(0, 1).toDouble(), minHeight: 5, color: gold, backgroundColor: cardLine),
+                          ),
+                          const SizedBox(height: 6),
+                          Text('${gradeText(goal!.have)} of ${goal!.need} points in ${goal!.from}', style: const TextStyle(fontSize: 13, height: 1.35, color: soft)),
+                        ],
                       ]),
                     ),
                     SizedBox(
@@ -414,7 +428,8 @@ class _LevelCard extends StatelessWidget {
 
 /// One level: its picture and the five skills.
 class LevelScreen extends StatelessWidget {
-  const LevelScreen(this.level, {super.key});
+  const LevelScreen(this.level, {super.key, this.record});
+  final Widget Function()? record;
   final Level level;
 
   @override
@@ -439,7 +454,8 @@ class LevelScreen extends StatelessWidget {
             const SizedBox(height: 4),
             Text(level.name, style: title(36)),
             const SizedBox(height: 20),
-            for (final s in skills) _SkillCard(level, s),
+            if (record != null) _Card('Progress record', Icons.fact_check_outlined, record!, line: gold),
+            for (final s in skills) _Card(s.name, s.icon, () => SkillScreen(level, s), color: s.red ? wine : card, line: s.red ? wineLine : cardLine),
           ]),
         ),
       ]),
@@ -447,25 +463,27 @@ class LevelScreen extends StatelessWidget {
   );
 }
 
-class _SkillCard extends StatelessWidget {
-  const _SkillCard(this.level, this.skill);
-  final Level level;
-  final Skill skill;
+class _Card extends StatelessWidget {
+  const _Card(this.name, this.icon, this.page, {this.color = card, this.line = cardLine});
+  final String name;
+  final IconData icon;
+  final Widget Function() page;
+  final Color color, line;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.only(bottom: 11),
     child: Material(
-      color: skill.red ? wine : card, clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: skill.red ? wineLine : cardLine)),
+      color: color, clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
       child: InkWell(
-        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SkillScreen(level, skill))),
+        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page())),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 76), padding: const EdgeInsets.symmetric(horizontal: 18),
+          constraints: const BoxConstraints(minHeight: 72), padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Row(children: [
-            Icon(skill.icon, color: gold, size: 30),
+            Icon(icon, color: gold, size: 30),
             const SizedBox(width: 18),
-            Expanded(child: Text(skill.name, style: title(21))),
+            Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(name, style: title(21)))),
             const Icon(Icons.chevron_right, color: gold),
           ]),
         ),

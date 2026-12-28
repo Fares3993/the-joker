@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:the_joker/backend.dart';
+import 'package:the_joker/course.dart';
 
 /// In-memory stand-in for the tests. No network, no real data.
 class FakeBackend implements Backend {
@@ -19,6 +20,11 @@ class FakeBackend implements Backend {
   int period = 30;
   bool screenshots = false;
   List<int>? levels;
+  Map<String, dynamic>? course;
+
+  /// Lectures by '{uid}_{level}', and suggested grades.
+  final sheets = <String, Map<String, dynamic>>{};
+  final changes = <Map<String, dynamic>>[];
   Map<String, dynamic>? update;
   DateTime _approvedAt = DateTime.now();
   final _codes = <int, String>{};
@@ -55,6 +61,9 @@ class FakeBackend implements Backend {
     _codes.clear();
   }
 
+  Map<String, dynamic> _lectures(Map c) => sheets.putIfAbsent('${c['user_id']}_${c['level']}', () => {});
+  static bool _same(Map c, Map p) => c['user_id'] == p['p_user_id'] && c['level'] == p['p_level'] && c['lecture'] == p['p_lecture'];
+
   @override
   bool get live => false;
   @override
@@ -80,8 +89,8 @@ class FakeBackend implements Backend {
       case 'check_update':
         return update;
       case 'my_status':
-        if (role == 'admin') return {'state': 'admin', 'is_owner': true, 'email': 'admin.demo@gmail.com'};
-        return {'state': state, 'student_no': 1000, 'screenshots': screenshots, 'levels': levels, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
+        if (role == 'admin') return {'state': 'admin', 'is_owner': true, 'email': 'admin.demo@gmail.com', 'course': course};
+        return {'points': {for (final e in sheets.entries) if (e.key.startsWith('student_')) e.key.split('_').last: pointsIn(e.value)}, 'course': course, 'state': state, 'student_no': 1000, 'screenshots': screenshots, 'levels': levels, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
       case 'register_name':
         name = p['p_full_name'];
         state = 'otp';
@@ -101,7 +110,43 @@ class FakeBackend implements Backend {
             for (final r in requests)
               {...r, 'code': r['status'] == 'approved' ? code : null, 'ms_left': r['status'] == 'approved' ? _msLeft : null},
           ],
+          'grades': [
+            for (final c in changes)
+              if (c['status'] == 'pending') {...c, 'old': _lectures(c)['${c['lecture']}']?['grades'] ?? {}},
+          ],
         };
+      case 'course':
+        return course ?? defaultCourse();
+      case 'admin_set_course':
+        course = p['p_course'];
+      case 'sheet':
+        return {
+          'lectures': _lectures({'user_id': p['p_user_id'], 'level': p['p_level']}),
+          'changes': {
+            for (final c in changes)
+              if (c['user_id'] == p['p_user_id'] && c['level'] == p['p_level']) '${c['lecture']}': {'grades': c['grades'], 'status': c['status']},
+          },
+        };
+      case 'admin_save_sheet':
+        mergeSheet({'lectures': _lectures({'user_id': p['p_user_id'], 'level': p['p_level']})}, p['p_lecture'], p['p_grades'], p['p_notes']);
+      case 'suggest_grades':
+        await call('withdraw_grades', p);
+        changes.add({
+          'user_id': p['p_user_id'], 'full_name': name, 'student_no': 1000, 'email': 'you.demo@gmail.com',
+          'level': p['p_level'], 'lecture': p['p_lecture'], 'grades': p['p_grades'], 'status': 'pending',
+        });
+      case 'withdraw_grades':
+        changes.removeWhere((c) => _same(c, p));
+      case 'admin_decide_grades':
+        final c = changes.where((c) => _same(c, p) && c['status'] == 'pending').firstOrNull;
+        if (c == null || '${c['grades']}' != '${p['p_grades']}') return false;
+        if (p['p_approve']) {
+          mergeSheet({'lectures': _lectures(c)}, c['lecture'], c['grades'], null);
+          changes.remove(c);
+        } else {
+          c['status'] = 'declined';
+        }
+        return true;
       case 'admin_decide':
         find(requests)['status'] = p['p_approve'] ? 'approved' : 'rejected';
         if (p['p_approve']) approve();

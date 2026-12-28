@@ -8,8 +8,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:the_joker/backend.dart';
 import 'package:the_joker/builds.dart';
+import 'package:the_joker/course.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
+import 'package:the_joker/sheet.dart';
 import 'package:the_joker/student.dart';
 
 import 'fake_backend.dart';
@@ -126,7 +128,7 @@ void main() {
     expect(find.text('ID 1000'), findsOneWidget);
     expect(screenshots, isEmpty, reason: 'students never get them');
     await t.runAsync(() async {
-      for (final l in levels) {
+      for (final l in levelsOf(null)) {
         await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
       }
     });
@@ -277,7 +279,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Approve').first);
     await settle(t);
-    for (final tab in ['Students', 'Updates', 'Settings']) {
+    for (final tab in ['Students', 'Levels', 'Updates', 'Settings']) {
       await t.tap(find.text(tab).last);
       await settle(t);
     }
@@ -409,6 +411,175 @@ void main() {
     expect(find.textContaining('was not accepted'), findsNothing);
     expect(b.calls.where((c) => c == 'admin_set_period').length, 1);
     await end(t);
+  });
+
+  testWidgets('admin adds, renames and deletes levels', (t) async {
+    final b = FakeBackend()..role = 'admin';
+    await start(t, b);
+    await t.tap(find.text('Levels'));
+    await settle(t);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await settle(t);
+    await shot(t, '14-admin-course');
+    await t.tap(find.byTooltip('Edit Steps'));
+    await settle(t);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    await t.enterText(find.byType(TextField).first, 'Ladder');
+    expect(find.text('Points needed in Roots to open it'), findsOneWidget);
+    await t.enterText(find.byType(TextField).at(2), '150');
+    await settle(t);
+    await shot(t, '15-admin-level-form');
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect(find.text('Ladder'), findsOneWidget);
+    expect(find.text('Level 2, opens at 150 points'), findsOneWidget);
+    await t.tap(find.byTooltip('Delete Roots'));
+    await settle(t);
+    expect(b.course!['items'], hasLength(12), reason: 'asks first');
+    await t.tap(find.text('Delete'));
+    await settle(t);
+    await t.tap(find.text('Add level'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Legend');
+    await settle(t);
+    await t.tap(find.text('Add level').last);
+    await settle(t);
+    final all = levelsOf(b.course);
+    expect(all, hasLength(12));
+    expect((all.first.id, all.first.number, all.first.name), (2, 1, 'Ladder'), reason: 'IDs stay when places move');
+    expect((all.last.id, all.last.number, all.last.name), (13, 12, 'Legend'), reason: 'a deleted ID is not used again');
+    await end(t);
+  });
+
+  testWidgets('a student suggests grades, an admin approves them', (t) async {
+    final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    b.sheets['student_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 40, 'buzz': 5}, 'notes': <String, dynamic>{'exam': 'Good work, check the past tense.'}}};
+    b.course = defaultCourse();
+    b.course!['items'][1]['need'] = 100;
+    await start(t, b);
+    Future<void> openRecord() async {
+      await t.tap(find.text('Roots'));
+      await settle(t);
+      await t.tap(find.text('Progress record'));
+      await settle(t);
+    }
+
+    expect(find.text('45 of 100 points in Roots'), findsOneWidget);
+    await t.runAsync(() async {
+      for (final l in levelsOf(null)) {
+        await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
+      }
+    });
+    await settle(t);
+    await shot(t, '20-home-points');
+    await openRecord();
+    expect(find.text('55 more to open Steps.', skipOffstage: false), findsOneWidget);
+    expect(find.text('40'), findsOneWidget);
+    expect(find.text('Good work, check the past tense.'), findsOneWidget);
+    await shot(t, '16-record');
+    await t.tap(find.text('Edit grades'));
+    await settle(t);
+    expect(find.text('Teacher note'), findsNothing, reason: 'notes are the teacher\'s');
+    await t.enterText(find.byType(TextField).first, '60');
+    await t.tap(find.text('Send for approval'));
+    await settle(t);
+    expect(find.text('Exam must be a number from 0 to 50.'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '٤٥٫٥');
+    await t.tap(find.text('Send for approval'));
+    await settle(t);
+    expect(b.changes.single['grades'], {'exam': 45.5}, reason: 'only what changed');
+    expect(b.sheets['student_1']!['1']['grades']['exam'], 40, reason: 'not saved yet');
+    expect(find.textContaining('waiting for the admin'), findsOneWidget);
+    await shot(t, '17-record-waiting');
+
+    b.enterAs('admin');
+    await settle(t);
+    expect(find.text('Grade changes'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Exam'), 200, scrollable: find.byType(Scrollable).first);
+    await t.drag(find.byType(Scrollable).first, const Offset(0, -500));
+    await settle(t);
+    await shot(t, '18-admin-grade-request');
+    await t.tap(find.text('Approve').last);
+    await settle(t);
+    expect(b.sheets['student_1']!['1']['grades'], {'exam': 45.5, 'buzz': 5});
+    expect(b.changes, isEmpty);
+    expect(find.text('Grade changes'), findsNothing);
+
+    b.enterAs('student');
+    await settle(t);
+    await openRecord();
+    expect(find.text('45.5'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('admin edits a student\'s record', (t) async {
+    final b = FakeBackend()..role = 'admin';
+    await start(t, b);
+    await t.tap(find.text('Students'));
+    await settle(t);
+    await t.tap(find.text('Ahmed Samir Ali'));
+    await settle(t);
+    await t.tap(find.text('Grades'));
+    await settle(t);
+    await t.tap(find.text('2. Steps'));
+    await settle(t);
+    await t.tap(find.byTooltip('Next lecture'));
+    await settle(t);
+    await t.tap(find.text('Edit grades and notes'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).at(0), '48');
+    await t.enterText(find.byType(TextField).at(1), 'Excellent.');
+    await settle(t);
+    await shot(t, '19-admin-record-edit');
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect(b.sheets['u1_2'], {'2': {'grades': {'exam': 48}, 'notes': {'exam': 'Excellent.'}}});
+    expect(find.byType(SheetScreen), findsOneWidget);
+    expect(find.text('48'), findsNWidgets(2), reason: 'the grade and the total');
+    await end(t);
+  });
+
+  testWidgets('the record works on a small phone with large text', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.4;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    await start(t, b, size: const Size(320, 568));
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Progress record'));
+    await settle(t);
+    await t.tap(find.text('Edit grades'));
+    await settle(t);
+    await end(t);
+  });
+
+  test('grades suggested without internet are kept and sent later', () async {
+    final b = _Net()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    String? disk;
+    final app = OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
+    const where = {'p_user_id': 'student', 'p_level': 1};
+    await app.call('sheet', where);
+    b.up = false;
+    await app.call('suggest_grades', {...where, 'p_lecture': 1, 'p_grades': {'exam': 45}});
+    final s = await app.call('sheet', where);
+    expect(s['changes']['1'], {'grades': {'exam': 45}, 'status': 'pending'});
+    expect(b.changes, isEmpty);
+    b.up = true;
+    await Future<void>.delayed(const Duration(milliseconds: 5500)); // it looks again every 5 seconds
+    expect(b.changes.single['grades'], {'exam': 45});
+    app.close();
+  });
+
+  test('points in one level open the next', () {
+    final c = defaultCourse();
+    c['items'][1]['need'] = 100;
+    c['items'][2]['need'] = 50;
+    c['items'][0]['need'] = 1;
+    final l = levelsOf(c);
+    expect(earnedLevels(l, {1: 99.5}), <int>{});
+    expect(earnedLevels(l, {1: 100}), {2});
+    expect(earnedLevels(l, {1: 100, 2: 60, 3: 900}), {2, 3}, reason: 'level 4 asks for nothing, so an admin opens it');
+    expect(pointsIn({'1': {'grades': {'exam': 40, 'buzz': 5.5}}, '2': {'notes': {'exam': 'x'}}, '3': {'grades': {'extra': 4}}}), 49.5);
   });
 
   test('a new build is seen at once, not after the 5 minutes GitHub keeps old files', () async {

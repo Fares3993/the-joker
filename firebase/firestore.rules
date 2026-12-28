@@ -29,10 +29,11 @@ service cloud.firestore {
       return google() && device().session == session() && !blocked(device().device_id);
     }
 
-    // content/1/…  to content/12/… : only the levels an admin opened. Level 1 is open from the start.
+    // content/{level ID}/… : only the levels an admin opened. Level 1 is open from the start.
+    function myLevels() { return get(path('users', request.auth.uid)).data.get('levels', [1]); }
     match /content/{level}/{doc=**} {
       allow read: if isAdmin() || (hasAccess()
-        && int(level) in get(path('users', request.auth.uid)).data.get('levels', [1]));
+        && int(level) in myLevels());
       allow write: if isAdmin();
     }
 
@@ -57,6 +58,52 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isAdmin() && request.resource.data.last == 1000;
       allow update: if isAdmin() && request.resource.data.last == resource.data.last + 1;
+    }
+
+    // Names and pictures of the levels, and the last ID used.
+    match /settings/levels {
+      allow get: if google();
+      allow create, update: if isAdmin() && request.resource.data.items is list
+        && request.resource.data.items.size() <= 60 && request.resource.data.last is int
+        && (resource == null || request.resource.data.last >= resource.data.last);
+    }
+
+    // Progress records, one document per student and level: {uid}_{level}. Written by admins only.
+    match /sheets/{id} {
+      allow get: if isAdmin() || (hasAccess() && id.matches('^' + request.auth.uid + '_[0-9]+$'));
+      allow list: if isAdmin() || (hasAccess() && resource.data.uid == request.auth.uid);
+      allow create, update: if isAdmin()
+        && id == request.resource.data.uid + '_' + string(request.resource.data.level);
+      allow delete: if isAdmin();
+    }
+
+    // Grades a student suggests. Nothing counts until an admin copies them into the record.
+    match /grade_changes/{id} {
+      allow read: if isAdmin() || (hasAccess() && resource.data.uid == request.auth.uid);
+      allow create, update: if hasAccess() && validChange(id);
+      allow update: if isAdmin() && request.resource.data.status == 'declined'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() || (google() && id.matches('^' + request.auth.uid + '_[0-9]+_[0-9]+$'));
+    }
+    function validChange(id) {
+      let d = request.resource.data;
+      let u = get(path('users', request.auth.uid)).data;
+      return d.keys().hasOnly(['uid', 'email', 'full_name', 'student_no', 'level', 'lecture', 'grades', 'status', 'at'])
+        && d.uid == request.auth.uid && d.email == email() && d.full_name == u.full_name
+        && d.student_no == u.get('student_no', null)
+        && d.status == 'pending' && d.at == request.time
+        && d.level in myLevels() && d.lecture is int && d.lecture >= 1 && d.lecture <= 99
+        && id == d.uid + '_' + string(d.level) + '_' + string(d.lecture)
+        && validGrades(d.grades);
+    }
+    function validGrades(g) {
+      return g is map && g.size() > 0
+        && g.keys().hasOnly(['exam', 'conversation', 'performance', 'translation', 'buzz', 'homework', 'extra'])
+        && grade(g, 'exam', 50) && grade(g, 'conversation', 50) && grade(g, 'performance', 100)
+        && grade(g, 'translation', 50) && grade(g, 'buzz', 1000) && grade(g, 'homework', 1000) && grade(g, 'extra', 1000);
+    }
+    function grade(g, k, most) {
+      return !(k in g) || g[k] == null || (g[k] is number && g[k] >= 0 && g[k] <= most);
     }
 
     match /releases/{v} {
@@ -89,9 +136,9 @@ service cloud.firestore {
       // Screenshots are off for students unless an admin turns them on for one.
       allow update: if isAdmin() && request.resource.data.screenshots is bool
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['screenshots']);
-      // Which levels (1 to 12) the student may open.
+      // Which levels the student may open, by ID.
       allow update: if isAdmin() && request.resource.data.levels is list
-        && request.resource.data.levels.toSet().difference([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].toSet()).size() == 0
+        && request.resource.data.levels.size() <= 60
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['levels']);
       // Only together with (or after) a phone binding accepted below.
       allow update: if me(uid)
