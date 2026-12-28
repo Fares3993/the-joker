@@ -1,7 +1,7 @@
 {
- "version_code": 5,
- "version_name": "1.0.4",
- "notes": "A bar at the top now tells you when a new version is out.",
- "sha256": "6a093adcab09c7e33e2b0f40fbbaaac1ce2c56707bc3cfd1bad0d6b6593610e4",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.4.apk"
+ "version_code": 7,
+ "version_name": "1.0.6",
+ "notes": "A new look, easier Google sign-in, student IDs, and the app now opens without internet.",
+ "sha256": "f14b82ea53e655f8951a36da39e42a93dfc0a9ff40f3144eca6548133ea583ba",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.6.apk"
 }
