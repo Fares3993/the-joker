@@ -8,6 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
 import 'backend.dart';
+import 'builds.dart';
 
 typedef _Doc = Map<String, dynamic>;
 
@@ -22,8 +23,6 @@ class FirebaseBackend implements Backend {
 
   /// Apps Script address that e-mails the admins; empty means no e-mail.
   static const notifyUrl = String.fromEnvironment('NOTIFY_URL');
-  /// Where release.sh puts each new build. Everyone is offered it; an admin can also require it.
-  static const _builds = 'https://raw.githubusercontent.com/Fares3993/the-joker/apk/latest.json';
   static const _online = GetOptions(source: Source.server);
 
   final _db = FirebaseFirestore.instance;
@@ -165,7 +164,7 @@ class FirebaseBackend implements Backend {
         final all = await _db.collection('releases').orderBy('version_code', descending: true).get(_online);
         return [for (final d in all.docs) d.data()];
       case 'admin_latest_build':
-        return _latestBuild();
+        return latestBuild();
       case 'admin_publish':
         final last = await _db.collection('releases').orderBy('version_code', descending: true).limit(1).get(_online);
         if (last.docs.isNotEmpty && last.docs.first['version_code'] >= p['p_version_code']) throw Exception('old_version');
@@ -193,16 +192,9 @@ class FirebaseBackend implements Backend {
 
   // ---------- student ----------
 
-  Future<_Doc?> _latestBuild() async {
-    final res = await http.get(Uri.parse(_builds)).timeout(const Duration(seconds: 8));
-    if (res.statusCode == 404) return null;
-    if (res.statusCode != 200) throw Exception('builds ${res.statusCode}');
-    return jsonDecode(utf8.decode(res.bodyBytes)) as _Doc;
-  }
-
   Future<_Doc?> _checkUpdate(int current) async {
     // An optional update is not worth keeping anyone out over, so this one may fail.
-    final build = _latestBuild().then<_Doc?>((b) => b, onError: (Object _) => null);
+    final build = latestBuild().then<_Doc?>((b) => b, onError: (Object _) => null);
     final newer = await _db.collection('releases').where('version_code', isGreaterThan: current).get(_online);
     return pickUpdate(current, [for (final d in newer.docs) d.data()], await build);
   }

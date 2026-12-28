@@ -4,7 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:the_joker/admin.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:the_joker/backend.dart';
+import 'package:the_joker/builds.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
 import 'package:the_joker/student.dart';
@@ -54,6 +57,12 @@ class _Net extends FakeBackend {
     if (fn == refuse) throw Exception('not_admin');
     return super.call(fn, p);
   }
+}
+
+/// Like the real server: tells the app about changes, so full refreshes are rare.
+class _Live extends FakeBackend {
+  @override
+  bool get live => true;
 }
 
 final screenshots = <Object?>[];
@@ -399,6 +408,28 @@ void main() {
     await settle(t);
     expect(find.textContaining('was not accepted'), findsNothing);
     expect(b.calls.where((c) => c == 'admin_set_period').length, 1);
+    await end(t);
+  });
+
+  test('a new build is seen at once, not after the 5 minutes GitHub keeps old files', () async {
+    final sha = 'ab' * 20, other = 'cd' * 20;
+    MockClient github({bool refs = true}) => MockClient((r) async {
+      if (r.url.host == 'github.com') {
+        return refs ? http.Response('001e# service=git-upload-pack\n0000015b$other HEAD\n003d$sha refs/heads/apk\n003e$other refs/heads/main\n0000', 200) : http.Response('', 503);
+      }
+      return http.Response(r.url.path.contains(sha) ? '{"version_code": 11}' : '{"version_code": 10}', 200);
+    });
+    expect((await latestBuild(github()))!['version_code'], 11);
+    expect((await latestBuild(github(refs: false)))!['version_code'], 10, reason: 'falls back');
+  });
+
+  testWidgets('a new version shows up while the app is open', (t) async {
+    final b = _Live()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    await start(t, b);
+    b.update = {'version_code': 2, 'version_name': '1.1.0', 'notes': '', 'mandatory': false};
+    await t.pump(const Duration(minutes: 2, seconds: 1));
+    await settle(t);
+    expect(find.text('Version 1.1.0 is ready'), findsOneWidget);
     await end(t);
   });
 

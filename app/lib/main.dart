@@ -91,7 +91,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   Map<String, dynamic>? _status, _update;
   String? _error;
   bool _busy = false, _again = false;
-  Timer? _timer;
+  Timer? _timer, _updates;
   StreamSubscription<void>? _auth;
 
   @override
@@ -102,6 +102,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       if (mounted) toast(context, 'Google sign-in did not finish. Please try again.');
     });
     _refresh();
+    // So a new version shows up while the app is open, too.
+    _updates = Timer.periodic(const Duration(minutes: 2), (_) => _checkUpdate());
   }
 
   @override
@@ -109,6 +111,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _auth?.cancel();
     _timer?.cancel();
+    _updates?.cancel();
     super.dispose();
   }
 
@@ -116,6 +119,17 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) _refresh();
     if (s == AppLifecycleState.paused) _timer?.cancel();
+  }
+
+  Future<void> _checkUpdate() async {
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (_busy || _status == null || (life != null && life != AppLifecycleState.resumed)) return;
+    try {
+      final update = await api.call('check_update', {'p_version_code': widget.device.versionCode}).timeout(const Duration(seconds: 20));
+      if (!_busy && _status != null) _show(_status!, update == null ? null : Map.of(update));
+    } catch (_) {
+      // The next check will do.
+    }
   }
 
   Future<void> _refresh() async {
