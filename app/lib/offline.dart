@@ -30,7 +30,7 @@ class OfflineBackend implements Backend {
 
   /// Safe to send later. Entering a code is not: it would have expired by then.
   static const _later = {
-    'register_name', 'admin_decide', 'admin_delete_user', 'admin_block_user', 'admin_unblock', 'admin_set_screenshots',
+    'register_name', 'admin_decide', 'admin_delete_user', 'admin_block_user', 'admin_unblock', 'admin_set_screenshots', 'admin_set_levels',
     'admin_set_mandatory', 'admin_set_period', 'owner_add_admin', 'owner_remove_admin',
   };
   static const _reads = {
@@ -263,6 +263,10 @@ class OfflineBackend implements Backend {
           (d['items'] as List).removeWhere((r) => r['user_id'] == uid);
         case ('admin_users', 'admin_delete_user' || 'admin_block_user'):
           (d as List).removeWhere((r) => r['user_id'] == uid);
+        case ('admin_users', 'admin_set_levels'):
+          for (final r in d as List) {
+            if (r['user_id'] == uid) r['levels'] = p['p_levels'];
+          }
         case ('admin_users', 'admin_set_screenshots'):
           for (final r in d as List) {
             if (r['user_id'] == uid) r['screenshots'] = p['p_allow'];

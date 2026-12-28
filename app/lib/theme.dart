@@ -1,13 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
-const stage = Color(0xFF0B0807);
-const card = Color(0xFF1D1512);
-const cardLine = Color(0xFF4A3820);
-const wine = Color(0xFF6E0F18);
-const wineLine = Color(0xFFA5303A);
-const gold = Color(0xFFE3B45B);
-const cream = Color(0xFFF6EBD6);
-const soft = Color(0xFFD9CBB2);
+const stage = Color(0xFF170B12);
+const card = Color(0xFF2A1620);
+const cardLine = Color(0xFF5E3A3E);
+const wine = Color(0xFF7D1428);
+const wineLine = Color(0xFFC0485A);
+const gold = Color(0xFFF0C067);
+const cream = Color(0xFFFFF3E0);
+const soft = Color(0xFFE3CFC0);
 const ink = Color(0xFF1D1204);
 const warn = Color(0xFFFFB4A8);
 
@@ -51,14 +51,14 @@ ThemeData jokerTheme() {
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: gold, minimumSize: const Size(48, 48))),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: const Color(0xFF1A1311),
+      filled: true, fillColor: const Color(0xFF241019),
       border: field(const Color(0xFF8A6D3B)), enabledBorder: field(const Color(0xFF8A6D3B)), focusedBorder: field(gold, 2),
       hintStyle: const TextStyle(color: Color(0xFFA8987C)),
       helperStyle: const TextStyle(color: soft), errorMaxLines: 3,
     ),
     snackBarTheme: const SnackBarThemeData(backgroundColor: cream, contentTextStyle: TextStyle(fontFamily: 'Plex', color: ink, fontSize: 15), behavior: SnackBarBehavior.floating),
     dialogTheme: const DialogThemeData(backgroundColor: card),
-    navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF15100D), indicatorColor: wine),
+    navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF22111A), indicatorColor: wine),
   );
 }
 
@@ -92,8 +92,8 @@ class _CurtainPainter extends CustomPainter {
         canvas.translate(390, 0);
         canvas.scale(-1, 1);
       }
-      canvas.drawPath(_path((p) => p..lineTo(120, 0)..cubicTo(110, 120, 70, 220, 0, 290)..close()), Paint()..color = const Color(0xFF8E1520));
-      canvas.drawPath(_path((p) => p..moveTo(40, 0)..lineTo(75, 0)..cubicTo(70, 90, 45, 170, 0, 230)..lineTo(0, 190)..cubicTo(28, 130, 40, 70, 40, 0)..close()), Paint()..color = const Color(0xFF5A0B13));
+      canvas.drawPath(_path((p) => p..lineTo(120, 0)..cubicTo(110, 120, 70, 220, 0, 290)..close()), Paint()..color = const Color(0xFFA31A30));
+      canvas.drawPath(_path((p) => p..moveTo(40, 0)..lineTo(75, 0)..cubicTo(70, 90, 45, 170, 0, 230)..lineTo(0, 190)..cubicTo(28, 130, 40, 70, 40, 0)..close()), Paint()..color = const Color(0xFF6B0F20));
       canvas.drawPath(_path((p) => p..moveTo(0, 290)..cubicTo(70, 220, 110, 120, 120, 0)), Paint()..color = gold..style = PaintingStyle.stroke..strokeWidth = 3);
     }
   }

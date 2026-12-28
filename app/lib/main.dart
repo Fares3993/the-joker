@@ -154,7 +154,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   void _show(Map<String, dynamic> status, Map<String, dynamic>? update) {
     if (!mounted) return;
     // Losing access must also close any page opened on top of this one.
-    if (_status != null && _status!['state'] != status['state'] || update?['mandatory'] == true) {
+    if (_status != null && (_status!['state'] != status['state'] || openLevels(_status!).difference(openLevels(status)).isNotEmpty) || update?['mandatory'] == true) {
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
     // Admins, and students an admin allowed it for.
@@ -186,7 +186,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       'need_name' => NameScreen(api: api, device: widget.device, email: s['email'], onDone: _refresh),
       'otp' => OtpScreen(api: api, device: widget.device, status: s, onDone: _refresh),
       'blocked' => BlockedScreen(onSignOut: api.signOut),
-      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], update: _update, onSignOut: api.signOut),
+      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], open: openLevels(s), update: _update, onSignOut: api.signOut),
       'admin' => AdminScreen(api: api, isOwner: s['is_owner'], email: s['email'], update: _update),
       _ => LoginScreen(api: api),
     };

@@ -224,7 +224,7 @@ class _OtpScreenState extends State<OtpScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A1311), borderRadius: BorderRadius.circular(12),
+                  color: const Color(0xFF241019), borderRadius: BorderRadius.circular(12),
                   border: Border.all(width: i == _code.text.length ? 3 : 1.5, color: gold),
                 ),
                 child: Text(i < _code.text.length ? _code.text[i] : '', style: title(28).copyWith(fontFeatures: const [FontFeature.liningFigures()])),
@@ -284,9 +284,27 @@ const skills = [
   Skill('Grammar', Icons.article_outlined),
 ];
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.name, this.studentNo, this.update, this.onSignOut});
+class Level {
+  const Level(this.number, this.name, [this.subtitle]);
+  final int number;
   final String name;
+  final String? subtitle;
+  String get image => 'assets/images/levels/${name.toLowerCase()}.webp';
+}
+
+const levels = [
+  Level(1, 'Roots'), Level(2, 'Steps'), Level(3, 'Spark', 'Luca'), Level(4, 'Flow'),
+  Level(5, 'Rise'), Level(6, 'Edge'), Level(7, 'Bridge'), Level(8, 'Shift'),
+  Level(9, 'Pulse'), Level(10, 'Glow'), Level(11, 'Thrive'), Level(12, 'Mastery'),
+];
+
+/// Everyone starts with level 1; an admin opens the rest. The server checks the same.
+Set<int> openLevels(Map<String, dynamic> person) => {...(person['levels'] as List? ?? const [1]).cast<int>()};
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key, required this.name, required this.open, this.studentNo, this.update, this.onSignOut});
+  final String name;
+  final Set<int> open;
   final int? studentNo;
   final Map<String, dynamic>? update;
   final VoidCallback? onSignOut;
@@ -297,18 +315,23 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       body: Column(children: [
         if (u != null) UpdateBanner(update: u, top: true),
-        Expanded(child: MediaQuery.removePadding(context: context, removeTop: u != null, child: LayoutBuilder(builder: (context, box) {
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: u != null, child: Builder(builder: (context) {
           final safe = MediaQuery.paddingOf(context);
-          // The five cards share the room there is, and scroll on short screens.
-          final cardH = ((box.maxHeight - safe.vertical - 280) / 5).clamp(76.0, 100.0);
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(20, safe.top + 20, 20, safe.bottom + 24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _header(context),
-              const SizedBox(height: 30),
-              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('What will you study today?', style: title(27))),
-              const SizedBox(height: 20),
-              for (final s in skills) _SkillCard(s, cardH),
+              const SizedBox(height: 28),
+              Text('Your levels', style: title(27)),
+              const SizedBox(height: 18),
+              for (var i = 0; i < levels.length; i += 2)
+                IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(child: _LevelCard(levels[i], open.contains(levels[i].number))),
+                    const SizedBox(width: 14),
+                    Expanded(child: _LevelCard(levels[i + 1], open.contains(levels[i + 1].number))),
+                  ]),
+                ),
             ]),
           );
         }))),
@@ -340,10 +363,90 @@ class HomeScreen extends StatelessWidget {
   ]);
 }
 
+class _LevelCard extends StatelessWidget {
+  const _LevelCard(this.level, this.open);
+  final Level level;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = AspectRatio(aspectRatio: 360 / 260, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Semantics(
+        button: true, label: open ? null : 'Locked',
+        child: Material(
+          color: card, clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: open ? gold : cardLine, width: open ? 1.5 : 1)),
+          child: InkWell(
+            onTap: () => open
+                ? Navigator.push(context, MaterialPageRoute<void>(builder: (_) => LevelScreen(level)))
+                : toast(context, '${level.name} is locked. Your teacher opens it for you.'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (open) picture else Stack(alignment: Alignment.center, children: [
+                Opacity(opacity: .5, child: picture),
+                const CircleAvatar(radius: 22, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 22)),
+              ]),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 13),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Level ${level.number}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: open ? gold : soft)),
+                  const SizedBox(height: 3),
+                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text.rich(
+                    TextSpan(text: level.name, children: [
+                      if (level.subtitle != null) TextSpan(text: '  ${level.subtitle}', style: title(14, soft)),
+                    ]),
+                    style: title(21, open ? cream : soft),
+                  )),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One level: its picture and the five skills.
+class LevelScreen extends StatelessWidget {
+  const LevelScreen(this.level, {super.key});
+  final Level level;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Stack(children: [
+          AspectRatio(aspectRatio: 360 / 240, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
+          const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment(0, .1), end: Alignment.bottomCenter, colors: [Color(0x00170B12), stage]),
+          ))),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 8, left: 12,
+            child: const CircleAvatar(radius: 24, backgroundColor: Color(0xCC170B12), child: BackButton(color: cream)),
+          ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Level ${level.number}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: gold)),
+            const SizedBox(height: 4),
+            Text(level.name, style: title(36)),
+            const SizedBox(height: 20),
+            for (final s in skills) _SkillCard(level, s),
+          ]),
+        ),
+      ]),
+    ),
+  );
+}
+
 class _SkillCard extends StatelessWidget {
-  const _SkillCard(this.skill, this.height);
+  const _SkillCard(this.level, this.skill);
+  final Level level;
   final Skill skill;
-  final double height;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -352,9 +455,9 @@ class _SkillCard extends StatelessWidget {
       color: skill.red ? wine : card, clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: skill.red ? wineLine : cardLine)),
       child: InkWell(
-        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SkillScreen(skill))),
+        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SkillScreen(level, skill))),
         child: Container(
-          constraints: BoxConstraints(minHeight: height), padding: const EdgeInsets.symmetric(horizontal: 18),
+          constraints: const BoxConstraints(minHeight: 76), padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Row(children: [
             Icon(skill.icon, color: gold, size: 30),
             const SizedBox(width: 18),
@@ -368,11 +471,12 @@ class _SkillCard extends StatelessWidget {
 }
 
 class SkillScreen extends StatelessWidget {
-  const SkillScreen(this.skill, {super.key});
+  const SkillScreen(this.level, this.skill, {super.key});
+  final Level level;
   final Skill skill;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(backgroundColor: stage, foregroundColor: cream),
+    appBar: AppBar(backgroundColor: stage, foregroundColor: cream, title: Text('Level ${level.number}: ${level.name}', style: const TextStyle(fontSize: 17))),
     body: Center(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(32, 0, 32, 96),

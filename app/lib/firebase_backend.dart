@@ -145,6 +145,8 @@ class FirebaseBackend implements Backend {
           b.delete(_doc(c, uid));
         }
         return b.commit();
+      case 'admin_set_levels':
+        return _doc('users', uid!).update({'levels': p['p_levels']});
       case 'admin_set_screenshots':
         return _doc('users', uid!).update({'screenshots': p['p_allow']});
       case 'admin_block_user':
@@ -239,7 +241,7 @@ class FirebaseBackend implements Backend {
     if (user == null) return {'state': 'need_name', 'email': email};
 
     final session = await _session(), bound = user['session'] as int?;
-    final active = {'state': 'active', 'full_name': user['full_name'], 'student_no': user['student_no'], 'screenshots': user['screenshots'] == true, 'email': email};
+    final active = {'state': 'active', 'full_name': user['full_name'], 'student_no': user['student_no'], 'screenshots': user['screenshots'] == true, 'levels': user['levels'], 'email': email};
     if (bound == session) {
       final seen = user['last_seen'] as Timestamp?;
       if (seen == null || DateTime.now().difference(seen.toDate()).inHours >= 12) {

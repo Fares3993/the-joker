@@ -40,7 +40,7 @@ async function join(dev = D1, t = 100, isNew = false) {
   await yes(guess(db, '123456'));
   await yes(enter(db, dev, t));
 }
-const content = (db) => getDoc(doc(db, 'content/x'));
+const content = (db, level = 1) => getDoc(doc(db, `content/${level}/lessons/x`));
 
 test('registration needs a Google account and a triple name', async () => {
   await no(setDoc(doc(as('ali', 'ali@gmail.com', 1, 'password'), 'users/ali'), user()));
@@ -130,7 +130,7 @@ test('students cannot read or change admin data', async () => {
   await no(setDoc(doc(db, 'codes/ali'), code(D1, '1')));
   await no(setDoc(doc(db, 'admins/ali@gmail.com'), {}));
   await no(setDoc(doc(db, 'settings/otp'), { period: 60 }));
-  await no(setDoc(doc(db, 'content/x'), {}));
+  await no(setDoc(doc(db, 'content/1'), {}));
   await no(setDoc(doc(db, 'releases/9'), { version_code: 9, url: 'https://x', sha256: 'a'.repeat(64), mandatory: true }));
   await no(deleteDoc(doc(db, 'users/ali')));
   await no(updateDoc(doc(db, 'users/ali'), { full_name: 'A B C' }));
@@ -213,4 +213,22 @@ test('only an admin can allow a student screenshots', async () => {
   await yes(updateDoc(doc(owner(), 'users/ali'), { screenshots: true }));
   await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() }));
   await yes(updateDoc(doc(owner(), 'users/ali'), { screenshots: false }));
+});
+test('a student opens only the levels an admin opened', async () => {
+  await join();
+  const set = (db, levels) => updateDoc(doc(db, 'users/ali'), { levels });
+  await yes(content(ali(), 1));
+  await no(content(ali(), 2));
+  await no(content(ali(), 'x'));
+  await no(set(ali(), [1, 2]));
+  await no(set(owner(), [1, 13]));
+  await no(set(owner(), 'all'));
+  await yes(set(owner(), [2, 12]));
+  await yes(content(ali(), 2));
+  await yes(content(ali(), 12));
+  await no(content(ali(), 1)); // closed again
+  await yes(set(owner(), []));
+  await no(content(ali(), 2));
+  await yes(content(owner(), 7));
+  await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() }));
 });

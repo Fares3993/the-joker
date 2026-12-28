@@ -29,8 +29,10 @@ service cloud.firestore {
       return google() && device().session == session() && !blocked(device().device_id);
     }
 
-    match /content/{doc=**} {
-      allow read: if hasAccess() || isAdmin();
+    // content/1/…  to content/12/… : only the levels an admin opened. Level 1 is open from the start.
+    match /content/{level}/{doc=**} {
+      allow read: if isAdmin() || (hasAccess()
+        && int(level) in get(path('users', request.auth.uid)).data.get('levels', [1]));
       allow write: if isAdmin();
     }
 
@@ -87,6 +89,10 @@ service cloud.firestore {
       // Screenshots are off for students unless an admin turns them on for one.
       allow update: if isAdmin() && request.resource.data.screenshots is bool
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['screenshots']);
+      // Which levels (1 to 12) the student may open.
+      allow update: if isAdmin() && request.resource.data.levels is list
+        && request.resource.data.levels.toSet().difference([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].toSet()).size() == 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['levels']);
       // Only together with (or after) a phone binding accepted below.
       allow update: if me(uid)
         && request.resource.data.diff(resource.data).affectedKeys()

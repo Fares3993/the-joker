@@ -112,12 +112,37 @@ void main() {
     await shot(t, '3-code');
     await t.enterText(find.byType(TextField), b.code);
     await settle(t);
-    expect(find.text('Speaking'), findsOneWidget);
+    expect(find.text('Roots'), findsOneWidget);
     expect(b.name, 'Ahmed Samir Ali');
     expect(find.text('ID 1000'), findsOneWidget);
     expect(screenshots, isEmpty, reason: 'students never get them');
-    expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
+    await t.runAsync(() async {
+      for (final l in levels) {
+        await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
+      }
+    });
+    await settle(t);
     await shot(t, '4-home');
+    await t.tap(find.text('Steps'));
+    await settle(t);
+    expect(find.byType(LevelScreen), findsNothing);
+    expect(find.textContaining('Steps is locked'), findsOneWidget);
+    b.levels = [1, 2];
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    await t.tap(find.text('Steps'));
+    await settle(t);
+    expect(find.byType(LevelScreen), findsOneWidget, reason: 'an admin opened it');
+    b.levels = [1];
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(find.byType(LevelScreen), findsNothing, reason: 'closing a level closes its open page');
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
+    await shot(t, '12-level');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
     b.screenshots = true;
     await t.pump(const Duration(seconds: 50));
     await settle(t);
@@ -126,6 +151,8 @@ void main() {
     await t.pump(const Duration(seconds: 50));
     await settle(t);
     expect(screenshots, [true, false]);
+    await t.tap(find.text('Roots'));
+    await settle(t);
     await t.tap(find.text('Reading'));
     await settle(t);
     b.state = 'blocked';
@@ -153,6 +180,16 @@ void main() {
     await t.tap(find.text('Ahmed Samir Ali'));
     await settle(t);
     expect(find.text('ahmed.demo@gmail.com'), findsOneWidget);
+    await t.tap(find.text('Levels: 1 of 12 open'));
+    await settle(t);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.tap(find.text('3. Spark'));
+    await settle(t);
+    await shot(t, '13-admin-levels');
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect(b.users.first['levels'], [1, 3]);
+    expect(find.text('Levels: 2 of 12 open'), findsOneWidget);
     await t.tap(find.byType(Switch));
     await settle(t);
     expect(b.users.first['screenshots'], true);
@@ -324,7 +361,7 @@ void main() {
     await end(t);
     b.up = false;
     await start(t, app());
-    expect(find.text('Speaking'), findsOneWidget, reason: 'the course opens without internet');
+    expect(find.text('Roots'), findsOneWidget, reason: 'the course opens without internet');
     // A required update still holds without internet, once this phone has heard of it.
     b..up = true..update = {'version_code': 2, 'version_name': '1.1.0', 'notes': '', 'mandatory': true};
     await t.pump(const Duration(seconds: 6));

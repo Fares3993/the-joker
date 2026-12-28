@@ -31,7 +31,7 @@ class _AdminScreenState extends State<AdminScreen> {
       title: Text(const ['Requests', 'Students', 'Updates', 'Settings'][_tab], style: title(30)),
       actions: [
         TextButton(
-          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HomeScreen(name: 'Teacher'))),
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeScreen(name: 'Teacher', open: {for (final l in levels) l.number}))),
           child: const Text('View course'),
         ),
         const SizedBox(width: 8),
@@ -352,6 +352,15 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
   @override
   Future<(List<Json>, List<Json>)> fetch() async => (_list(await api.call('admin_users')), _list(await api.call('admin_blocks')));
 
+  Future<void> _editLevels(Json u) async {
+    final chosen = await showModalBottomSheet<Set<int>>(
+      context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true,
+      builder: (_) => _LevelPicker(name: u['full_name'], open: openLevels(u)),
+    );
+    if (chosen == null) return;
+    await act(() => api.call('admin_set_levels', {'p_user_id': u['user_id'], 'p_levels': chosen.toList()..sort()}), 'Levels saved');
+  }
+
   @override
   Widget content((List<Json>, List<Json>) data) {
     bool match(Json u) => '${u['student_no'] ?? ''} ${u['full_name']} ${u['email']} ${u['phone'] ?? ''}'.toLowerCase().contains(_query.toLowerCase().trim());
@@ -383,6 +392,11 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
           Text(
             u['activated_at'] == null ? 'Has not entered a code yet' : 'Joined ${_date(u['activated_at'])}, last seen ${_date(u['last_seen'])}',
             style: const TextStyle(fontSize: 14),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: working ? null : () => _editLevels(u),
+            icon: const Icon(Icons.lock_open, color: ink), label: Text('Levels: ${openLevels(u).length} of ${levels.length} open'),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero, title: const Text('Allow screenshots'), value: u['screenshots'] == true,
@@ -419,6 +433,51 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
         ]),
     ]);
   }
+}
+
+class _LevelPicker extends StatefulWidget {
+  const _LevelPicker({required this.name, required this.open});
+  final String name;
+  final Set<int> open;
+  @override
+  State<_LevelPicker> createState() => _LevelPickerState();
+}
+
+class _LevelPickerState extends State<_LevelPicker> {
+  late final _open = {...widget.open};
+
+  @override
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Padding(
+      padding: const EdgeInsets.fromLTRB(22, 22, 12, 6),
+      child: Row(children: [
+        Expanded(child: Text('Levels for ${widget.name}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+        TextButton(
+          onPressed: () => setState(() => _open.length == levels.length ? _open.clear() : _open.addAll([for (final l in levels) l.number])),
+          child: Text(_open.length == levels.length ? 'Close all' : 'Open all'),
+        ),
+      ]),
+    ),
+    Flexible(
+      child: Material(
+        color: card,
+        child: ListView(shrinkWrap: true, children: [
+          for (final l in levels)
+            SwitchListTile(
+              dense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 22),
+              secondary: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset(l.image, width: 52, height: 38, fit: BoxFit.cover, excludeFromSemantics: true)),
+              title: Text('${l.number}. ${l.name}', style: const TextStyle(fontSize: 16)),
+              value: _open.contains(l.number),
+              onChanged: (on) => setState(() => on ? _open.add(l.number) : _open.remove(l.number)),
+            ),
+        ]),
+      ),
+    ),
+    Padding(
+      padding: EdgeInsets.fromLTRB(22, 10, 22, 16 + MediaQuery.paddingOf(context).bottom),
+      child: FilledButton(onPressed: () => Navigator.pop(context, _open), child: const Text('Save')),
+    ),
+  ]);
 }
 
 // ---------- updates ----------

@@ -13,3 +13,5 @@
   They are not in this public repo: ask the owner for them, never commit them, never create a new key.
 - A change to `firebase/firestore.rules` only takes effect when the owner pastes it in the Firebase console.
   Keep their e-mail out of the file.
+- Course content belongs under `content/<level 1-12>/...` in Firestore: the rules let a student read only the levels
+  an admin opened (`users/{uid}.levels`, level 1 when unset). Level names and pictures are in `app/lib/student.dart`.
