@@ -37,7 +37,17 @@ Future<void> end(WidgetTester t) async {
   await t.pump(const Duration(minutes: 1));
 }
 
+final screenshots = <Object?>[];
+
 void main() {
+  setUp(() {
+    screenshots.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('joker/device'), (c) async {
+      if (c.method == 'screenshots') screenshots.add(c.arguments);
+      return null;
+    });
+  });
+
   setUpAll(() async {
     Future<ByteData> file(String p) async => ByteData.sublistView(await File(p).readAsBytes());
     await (FontLoader('Playfair')..addFont(file('assets/fonts/Playfair.ttf'))).load();
@@ -52,12 +62,20 @@ void main() {
     await shot(t, '1-login');
     await t.tap(find.text('Continue with Google'));
     await settle(t);
-    await t.enterText(find.byType(TextField).first, 'Ahmed Samir');
+    Future<void> names(List<String> n) async {
+      for (var i = 0; i < 3; i++) {
+        await t.enterText(find.byType(TextField).at(i), n[i]);
+      }
+    }
+
+    await names(['Ahmed', 'Samir', ' ']);
+    await t.ensureVisible(find.text('Continue'));
     await t.tap(find.text('Continue'));
     await settle(t);
-    expect(find.textContaining('first, middle and last.'), findsOneWidget);
+    expect(find.textContaining('all three names'), findsOneWidget);
     await shot(t, '2-name');
-    await t.enterText(find.byType(TextField).first, 'Ahmed Samir Ali');
+    await names(['Ahmed', ' Samir ', 'Ali']);
+    await t.ensureVisible(find.text('Continue'));
     await t.tap(find.text('Continue'));
     await settle(t);
     await t.enterText(find.byType(TextField), '111111');
@@ -76,6 +94,8 @@ void main() {
     await t.enterText(find.byType(TextField), b.code);
     await settle(t);
     expect(find.text('Speaking'), findsOneWidget);
+    expect(b.name, 'Ahmed Samir Ali');
+    expect(screenshots, isEmpty, reason: 'students never get them');
     expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
     await shot(t, '4-home');
     await t.tap(find.text('Reading'));
@@ -93,6 +113,7 @@ void main() {
     await t.tap(find.text('Continue with Google'));
     await settle(t);
     expect(find.text('Requests'), findsWidgets, reason: 'an admin goes straight in, with no name or code');
+    expect(screenshots, [true]);
     await t.tap(find.text('Approve').first);
     await settle(t);
     expect(find.text('${b.code.substring(0, 3)} ${b.code.substring(3)}'), findsOneWidget);
@@ -126,6 +147,9 @@ void main() {
     await settle(t);
     expect(b.admins, ['friend@gmail.com']);
     await shot(t, '7-admin-settings');
+    await b.signOut();
+    await settle(t);
+    expect(screenshots, [true, false], reason: 'blocked again after the admin signs out');
     await end(t);
   });
 

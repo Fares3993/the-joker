@@ -19,6 +19,7 @@ import java.security.MessageDigest
 class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots, screen recording and the recent-apps preview.
+        // Lifted only after the server says this account is an admin.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
     }
@@ -31,6 +32,11 @@ class MainActivity : FlutterActivity() {
                     when (call.method) {
                         "device" -> result.success(device())
                         "apkInfo" -> result.success(apkInfo(call.arguments as String))
+                        "screenshots" -> {
+                            val secure = WindowManager.LayoutParams.FLAG_SECURE
+                            if (call.arguments as Boolean) window.clearFlags(secure) else window.addFlags(secure)
+                            result.success(null)
+                        }
                         "install" -> result.success(install(call.arguments as String))
                         else -> result.notImplemented()
                     }

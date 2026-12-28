@@ -112,6 +112,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     if (_status != null && _status!['state'] != status['state'] || update?['mandatory'] == true) {
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
+    final admin = status['state'] == 'admin';
+    if (admin != (_status?['state'] == 'admin')) unawaited(Device.allowScreenshots(admin));
     setState(() {
       _status = status;
       _update = update;

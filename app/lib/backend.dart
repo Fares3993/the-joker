@@ -34,6 +34,9 @@ class Device {
   static Future<bool> install(String path) async =>
       await _channel.invokeMethod<bool>('install', path) ?? false;
 
+  /// Screenshots start blocked natively; only an admin's phone turns them on.
+  static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
+
   Map<String, dynamic> get params => {'p_device_id': id, 'p_device_name': name};
 }
 

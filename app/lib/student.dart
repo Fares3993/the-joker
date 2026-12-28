@@ -29,8 +29,6 @@ class LoginScreen extends StatelessWidget {
         Text('The Joker', style: title(44)),
         const SizedBox(height: 6),
         Text('Fluent Future', style: title(20, goldText)),
-        const SizedBox(height: 20),
-        const Text('Five skills, one book for each.', textAlign: TextAlign.center, style: _body),
       ],
     );
   }
@@ -47,26 +45,30 @@ class NameScreen extends StatefulWidget {
 }
 
 class _NameScreenState extends State<NameScreen> {
-  final _name = TextEditingController(), _phone = TextEditingController();
+  final _names = [for (var i = 0; i < 3; i++) TextEditingController()];
+  final _phone = TextEditingController();
   String? _error;
   bool _busy = false;
 
   @override
   void dispose() {
-    _name.dispose();
+    for (final c in _names) {
+      c.dispose();
+    }
     _phone.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    if (_name.text.trim().split(RegExp(r'\s+')).length < 3) {
-      setState(() => _error = 'Enter your full name: first, middle and last.');
+    final names = [for (final c in _names) c.text.trim()];
+    if (names.any((n) => n.isEmpty || n.contains(RegExp('[0-9]')))) {
+      setState(() => _error = 'Fill in all three names, without numbers.');
       return;
     }
     setState(() { _busy = true; _error = null; });
     try {
       await widget.api.call('register_name', {
-        'p_full_name': _name.text, 'p_phone': latinDigits(_phone.text), ...widget.device.params,
+        'p_full_name': names.join(' '), 'p_phone': latinDigits(_phone.text), ...widget.device.params,
       });
       widget.onDone();
     } catch (e) {
@@ -87,12 +89,14 @@ class _NameScreenState extends State<NameScreen> {
       const SizedBox(height: 10),
       Text(widget.email, style: const TextStyle(fontSize: 15, color: goldText)),
       const SizedBox(height: 24),
-      TextField(
-        controller: _name, style: inputStyle, textCapitalization: TextCapitalization.words,
-        autofillHints: const [AutofillHints.name], maxLength: 100,
-        decoration: const InputDecoration(hintText: 'First, middle and last name', counterText: ''),
-      ),
-      const SizedBox(height: 12),
+      for (final (i, hint) in const ['First name', 'Middle name', 'Last name'].indexed) ...[
+        TextField(
+          controller: _names[i], style: inputStyle, textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next, maxLength: 32,
+          decoration: InputDecoration(hintText: hint, counterText: ''),
+        ),
+        const SizedBox(height: 12),
+      ],
       TextField(
         controller: _phone, style: inputStyle, keyboardType: TextInputType.phone, maxLength: 16,
         decoration: const InputDecoration(hintText: 'WhatsApp number (optional)', counterText: '', helperText: 'So the admin can send you the code'),
