@@ -56,11 +56,29 @@ Map<String, dynamic> withGoals(Map course) {
   };
 }
 
-/// Which levels [points] (by level ID) are enough for.
-Set<int> earnedLevels(List<Level> levels, Map<int, num> points) => {
-  for (final l in levels)
-    if (l.goal != null && l.number < levels.length && (points[l.id] ?? 0) >= l.goal!) levels[l.number].id,
+/// Levels with something after them whose goal [points] (by level ID) reach.
+Iterable<Level> _reached(List<Level> levels, Map<int, num> points) =>
+    levels.where((l) => l.goal != null && l.number < levels.length && (points[l.id] ?? 0) >= l.goal!);
+
+/// Which levels are open after grades or goals change. Reaching a goal closes that level and
+/// opens the next; losing it again (a grade was corrected) gives the level back.
+/// Anything else stays as it is, so what an admin opens or closes by hand is not undone.
+Set<int> moveOn(Set<int> open, (List<Level>, Map<int, num>) before, (List<Level>, Map<int, num>) after) {
+  Set<int> done((List<Level>, Map<int, num>) x) => {for (final l in _reached(x.$1, x.$2)) l.id};
+  Set<int> next((List<Level>, Map<int, num>) x) => {for (final l in _reached(x.$1, x.$2)) x.$1[l.number].id};
+  final all = {for (final l in after.$1) l.id};
+  return {...open, ...next(after).difference(next(before)), ...done(before).difference(done(after)).intersection(all)}
+      .difference(done(after).difference(done(before)));
+}
+
+/// [course] with [count] lectures in level [id].
+Map<String, dynamic> withLectures(Map course, int id, int count) => {
+  ...course,
+  'items': [for (final l in course['items'] as List) l['id'] == id ? {...l as Map, 'lectures': count} : l],
 };
+
+int lectureCount(Map course, int id) =>
+    (course['items'] as List).where((l) => l['id'] == id).firstOrNull?['lectures'] as int? ?? 0;
 
 /// One line of the progress record.
 class Activity {

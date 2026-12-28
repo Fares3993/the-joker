@@ -32,7 +32,7 @@ class OfflineBackend implements Backend {
   /// Safe to send later. Entering a code is not: it would have expired by then.
   static const _later = {
     'register_name', 'admin_decide', 'admin_delete_user', 'admin_block_user', 'admin_unblock', 'admin_set_screenshots', 'admin_set_levels',
-    'admin_set_course', 'admin_save_sheet', 'admin_decide_grades', 'suggest_grades', 'withdraw_grades',
+    'admin_set_course', 'admin_set_lectures', 'admin_save_sheet', 'admin_decide_grades', 'suggest_grades', 'withdraw_grades',
     'admin_set_mandatory', 'admin_set_period', 'owner_add_admin', 'owner_remove_admin',
   };
   static const _reads = {
@@ -86,6 +86,14 @@ class OfflineBackend implements Backend {
   Future<dynamic> call(String fn, [Map<String, dynamic> params = const {}]) async {
     final p = checked(fn, params);
     await (_loaded ??= _load());
+    if (fn == 'celebrate') {
+      // True only the first time on this phone.
+      final key = 'celebrated $userId ${p['p_level']}';
+      if (_cache.containsKey(key)) return false;
+      _cache[key] = true;
+      _save();
+      return true;
+    }
     if (!_later.contains(fn) && !_reads.contains(fn)) {
       if (fn != 'admin_requests_stop') {
         await _look();
@@ -257,6 +265,12 @@ class OfflineBackend implements Backend {
           d = _copy(p['p_course']);
         case ('my_status', 'admin_set_course'):
           d['course'] = _copy(p['p_course']);
+        case ('course', 'admin_set_lectures'):
+          d = withLectures(d, p['p_level'], p['p_count']);
+        case ('my_status', 'admin_set_lectures'):
+          d['course'] = withLectures(d['course'], p['p_level'], p['p_count']);
+        case ('sheet', 'admin_set_lectures'):
+          if (p['p_level'] == asked['p_level']) d['count'] = p['p_count'];
         case ('admin_requests', 'admin_decide_grades'):
           (d['grades'] as List?)?.removeWhere((g) => g['user_id'] == uid && g['level'] == p['p_level'] && g['lecture'] == p['p_lecture']);
         case ('sheet', _) when uid == asked['p_user_id'] && p['p_level'] == asked['p_level']:

@@ -25,6 +25,7 @@ class FakeBackend implements Backend {
   /// Lectures by '{uid}_{level}', and suggested grades.
   final sheets = <String, Map<String, dynamic>>{};
   final changes = <Map<String, dynamic>>[];
+  final _celebrated = <int>{};
   Map<String, dynamic>? update;
   DateTime _approvedAt = DateTime.now();
   final _codes = <int, String>{};
@@ -119,8 +120,13 @@ class FakeBackend implements Backend {
         return course ?? defaultCourse();
       case 'admin_set_course':
         course = p['p_course'];
+      case 'celebrate':
+        return _celebrated.add(p['p_level']);
+      case 'admin_set_lectures':
+        course = withLectures(course ?? defaultCourse(), p['p_level'], p['p_count']);
       case 'sheet':
         return {
+          'count': lectureCount(course ?? defaultCourse(), p['p_level']),
           'lectures': _lectures({'user_id': p['p_user_id'], 'level': p['p_level']}),
           'changes': {
             for (final c in changes)

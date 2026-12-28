@@ -8,10 +8,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:the_joker/backend.dart';
 import 'package:the_joker/builds.dart';
+import 'package:the_joker/celebrate.dart';
 import 'package:the_joker/course.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
-import 'package:the_joker/sheet.dart';
 import 'package:the_joker/student.dart';
 
 import 'fake_backend.dart';
@@ -462,7 +462,7 @@ void main() {
       await settle(t);
       expect(find.textContaining('to open Steps').hitTestable(), findsOneWidget);
       await shot(t, '21-level-goal');
-      await t.tap(find.text('Progress record'));
+      await t.tap(find.text('Performance'));
       await settle(t);
     }
 
@@ -476,7 +476,12 @@ void main() {
     await settle(t);
     await shot(t, '20-home-points');
     await openRecord();
+    expect(find.text('Level total'), findsOneWidget);
     expect(find.text('55 more to open Steps'), findsOneWidget);
+    expect(find.text('Add lecture'), findsNothing, reason: 'only admins add lectures');
+    await shot(t, '22-lectures-student');
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
     expect(find.text('40'), findsOneWidget);
     expect(find.text('Good work, check the past tense.'), findsOneWidget);
     await shot(t, '16-record');
@@ -512,6 +517,35 @@ void main() {
     await settle(t);
     await openRecord();
     expect(find.text('45.5'), findsOneWidget);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+
+    // The goal is reached: Roots closes, Steps opens, once with fireworks.
+    b.sheets['student_1']!['1']['grades']['homework'] = 60;
+    b.levels = [2];
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(find.text('Congratulations!'), findsOneWidget);
+    expect(find.text('You finished Roots with 110.5 points.'), findsOneWidget);
+    expect(find.text('Steps is open for you now.'), findsOneWidget);
+    await shot(t, '23-congratulations');
+    await t.tap(find.text('Continue'));
+    await settle(t);
+    expect(find.text('Level completed'), findsOneWidget);
+    await shot(t, '24-home-completed');
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(find.byType(CelebrationScreen), findsNothing, reason: 'only once');
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('See my grades in Roots'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    expect(find.text('Lecture total'), findsOneWidget);
+    expect(find.text('Edit grades'), findsNothing, reason: 'the level is closed');
     await end(t);
   });
 
@@ -526,7 +560,18 @@ void main() {
     await settle(t);
     await t.tap(find.text('2. Steps'));
     await settle(t);
-    await t.tap(find.byTooltip('Next lecture'));
+    expect(find.text('No lectures yet. Add the first one.'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.text('Add lecture'));
+      await settle(t);
+    }
+    await t.tap(find.byTooltip('Remove lecture 3'));
+    await settle(t);
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(lectureCount(b.course!, 2), 2);
+    expect(lectureCount(b.course!, 1), 0, reason: 'each level has its own');
+    await t.tap(find.text('Lecture 2'));
     await settle(t);
     await t.tap(find.text('Edit grades and notes'));
     await settle(t);
@@ -537,8 +582,11 @@ void main() {
     await t.tap(find.text('Save'));
     await settle(t);
     expect(b.sheets['u1_2'], {'2': {'grades': {'exam': 48}, 'notes': {'exam': 'Excellent.'}}});
-    expect(find.byType(SheetScreen), findsOneWidget);
     expect(find.text('48'), findsNWidgets(2), reason: 'the grade and the total');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    expect(find.text('48'), findsNWidgets(3), reason: 'the grade, the lecture and the level');
+    await shot(t, '25-admin-lectures');
     await end(t);
   });
 
@@ -546,10 +594,13 @@ void main() {
     t.platformDispatcher.textScaleFactorTestValue = 1.4;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    b.course = withLectures(defaultCourse(), 1, 1);
     await start(t, b, size: const Size(320, 568));
     await t.tap(find.text('Roots'));
     await settle(t);
-    await t.tap(find.text('Progress record'));
+    await t.tap(find.text('Performance'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
     await settle(t);
     await t.tap(find.text('Edit grades'));
     await settle(t);
@@ -579,9 +630,15 @@ void main() {
     c['items'][1]['goal'] = 50;
     c['items'][11]['goal'] = 1;
     final l = levelsOf(c);
-    expect(earnedLevels(l, {1: 99.5}), <int>{});
-    expect(earnedLevels(l, {1: 100}), {2});
-    expect(earnedLevels(l, {1: 100, 2: 60, 3: 900, 12: 5}), {2, 3}, reason: 'level 3 has no goal, and nothing comes after 12');
+    Set<int> move(Set<int> open, Map<int, num> before, Map<int, num> after, [List<Level>? then]) => moveOn(open, (l, before), (then ?? l, after));
+    expect(move({1}, {}, {1: 99.5}), {1});
+    expect(move({1}, {1: 99}, {1: 100}), {2}, reason: 'the level closes behind them');
+    expect(move({1}, {1: 100}, {1: 120}), {1}, reason: 'opened again by an admin: stays');
+    expect(move({2}, {1: 100}, {1: 90}), {1, 2}, reason: 'a corrected grade gives the level back');
+    expect(move({3}, {3: 0}, {3: 900}), {3}, reason: 'no goal');
+    expect(move({12}, {}, {12: 5}), {12}, reason: 'nothing comes after the last');
+    final fewer = levelsOf({...c, 'items': [for (final x in c['items'] as List) if (x['id'] != 2) x]});
+    expect(move({2}, {1: 100}, {1: 100}, fewer), {2, 3}, reason: 'their level was deleted: the one after it opens');
     final old = defaultCourse()..['items'][1]['need'] = 70;
     expect(levelsOf(withGoals(old)).first.goal, 70, reason: 'set in version 1.0.11');
     expect(withGoals(old)['items'][1].containsKey('need'), false);

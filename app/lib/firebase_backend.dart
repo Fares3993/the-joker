@@ -157,6 +157,11 @@ class FirebaseBackend implements Backend {
         return _course();
       case 'admin_set_course':
         return _setCourse(_Doc.from(p['p_course']));
+      case 'admin_set_lectures':
+        return _db.runTransaction((t) async {
+          final ref = _doc('settings', 'levels');
+          t.set(ref, withLectures(withGoals((await t.get(ref)).data() ?? defaultCourse()), p['p_level'], p['p_count']));
+        });
       case 'sheet':
         return _sheet(uid!, p['p_level']);
       case 'admin_save_sheet':
@@ -240,9 +245,10 @@ class FirebaseBackend implements Backend {
   }
 
   Future<_Doc> _sheet(String uid, int level) async {
-    final saved = _get('sheets', '${uid}_$level');
+    final saved = _get('sheets', '${uid}_$level'), course = _course();
     final changes = await _db.collection('grade_changes').where('uid', isEqualTo: uid).where('level', isEqualTo: level).get(_online);
     return {
+      'count': lectureCount(await course, level),
       'lectures': (await saved)?['lectures'] ?? <String, dynamic>{},
       'changes': {for (final d in changes.docs) '${d['lecture']}': {'grades': d['grades'], 'status': d['status']}},
     };
@@ -262,40 +268,39 @@ class FirebaseBackend implements Backend {
     };
   }
 
-  /// Saves grades, and opens the next level when they bring the student to its points.
-  /// Only then: a level an admin closed later stays closed.
+  /// Saves grades, and moves the student on when they reach the level's goal.
   Future<void> _writeSheet(Transaction t, _Doc p, Map? grades, Map? notes) async {
     final uid = p['p_user_id'] as String, id = p['p_level'] as int, ref = _doc('sheets', '${uid}_$id');
     final old = (await t.get(ref)).data()?['lectures'] as Map? ?? {};
     final now = jsonDecode(jsonEncode(old)) as Map;
     mergeSheet({'lectures': now}, p['p_lecture'], grades, notes);
     final course = levelsOf(withGoals((await t.get(_doc('settings', 'levels'))).data() ?? defaultCourse()));
-    final earned = earnedLevels(course, {id: pointsIn(now)}).difference(earnedLevels(course, {id: pointsIn(old)}));
     final user = await t.get(_doc('users', uid));
     if (!user.exists) throw Exception('not_found');
     t.set(ref, _sheetPart(p, grades, notes), SetOptions(merge: true));
-    _open(t, user, earned);
+    _move(t, user, (course, {id: pointsIn(old)}), (course, {id: pointsIn(now)}));
   }
 
-  void _open(Transaction t, DocumentSnapshot<_Doc> user, Set<int> earned) {
-    final open = openLevels(user.data()!);
-    if (!open.containsAll(earned)) t.update(user.reference, {'levels': [...open, ...earned]..sort()});
+  void _move(Transaction t, DocumentSnapshot<_Doc> user, (List<Level>, Map<int, num>) before, (List<Level>, Map<int, num>) after) {
+    final open = openLevels(user.data()!), now = moveOn(open, before, after);
+    if (!setEquals(open, now)) t.update(user.reference, {'levels': now.toList()..sort()});
   }
 
   /// Students who already have the points a changed level now asks for get it at once.
   Future<void> _setCourse(_Doc course) async {
     final before = levelsOf(await _course()), after = levelsOf(course);
-    if (after.any((l) => l.goal != null)) {
+    if ([...before, ...after].any((l) => l.goal != null)) {
       final points = <String, Map<int, num>>{};
       for (final d in (await _db.collection('sheets').get(_online)).docs) {
         (points[d['uid']] ??= {})[d['level']] = pointsIn(d['lectures'] as Map);
       }
       for (final e in points.entries) {
-        final earned = earnedLevels(after, e.value).difference(earnedLevels(before, e.value));
-        if (earned.isEmpty) continue;
+        // Nothing changes for most students, whatever they have open.
+        final some = {for (final l in [...before, ...after]) l.id};
+        if (setEquals(moveOn(some, (before, e.value), (after, e.value)), some) && moveOn({}, (before, e.value), (after, e.value)).isEmpty) continue;
         await _db.runTransaction((t) async {
           final user = await t.get(_doc('users', e.key));
-          if (user.exists) _open(t, user, earned);
+          if (user.exists) _move(t, user, (before, e.value), (after, e.value));
         });
       }
     }

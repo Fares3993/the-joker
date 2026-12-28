@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'backend.dart';
+import 'celebrate.dart';
 import 'course.dart';
 import 'sheet.dart';
 import 'theme.dart';
@@ -273,21 +274,20 @@ class BlockedScreen extends StatelessWidget {
 }
 
 class Skill {
-  const Skill(this.name, this.icon, {this.red = false});
+  const Skill(this.name, this.icon);
   final String name;
   final IconData icon;
-  final bool red;
 }
 
 const skills = [
   Skill('Speaking', Icons.sms_outlined),
-  Skill('Listening', Icons.headphones_outlined, red: true),
+  Skill('Listening', Icons.headphones_outlined),
   Skill('Reading', Icons.menu_book_outlined),
-  Skill('Writing', Icons.edit_outlined, red: true),
+  Skill('Writing', Icons.edit_outlined),
   Skill('Grammar', Icons.article_outlined),
 ];
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.name, required this.levels, required this.open, required this.api, required this.points, required this.onSignOut, this.studentNo, this.update});
   final String name;
   final List<Level> levels;
@@ -304,8 +304,52 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback onSignOut;
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  List<Level> get levels => widget.levels;
+  Set<int> get open => widget.open;
+  num _points(Level l) => widget.points.value[l.id] ?? 0;
+  Level? _next(Level l) => levels.elementAtOrNull(l.number);
+
+  /// Reached its goal, and closed behind the student (the last level stays open).
+  bool _done(Level l) => l.goal != null && _points(l) >= l.goal! && (!open.contains(l.id) || _next(l) == null);
+
+  @override
+  void initState() {
+    super.initState();
+    _celebrate();
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen old) {
+    super.didUpdateWidget(old);
+    _celebrate();
+  }
+
+  Future<void> _celebrate() async {
+    Level? latest;
+    for (final l in levels.where(_done).toList()) {
+      if (await widget.api.call('celebrate', {'p_level': l.id}) == true) latest = l;
+    }
+    if (latest == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show(_congratulations(latest!));
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _show(Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+
+  Widget _congratulations(Level l) => CelebrationScreen(l, _next(l), _points(l), () => _record(l));
+
+  SheetScreen _record(Level l) => SheetScreen(
+    api: widget.api, level: l, next: _next(l), userId: widget.api.userId!, name: widget.name, studentNo: widget.studentNo, closed: !open.contains(l.id));
+
+  @override
   Widget build(BuildContext context) {
-    final u = update;
+    final u = widget.update, lastDone = levels.where(_done).lastOrNull;
     return Scaffold(
       body: Column(children: [
         if (u != null) UpdateBanner(update: u, top: true),
@@ -320,7 +364,12 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 18),
               if (levels.isEmpty) const Text('No levels yet.', style: _body),
               for (final l in levels)
-                _LevelCard(l, open.contains(l.id), _goal(l), () => LevelScreen(l, _goal(l), () => SheetScreen(api: api, level: l, userId: api.userId!, name: name, studentNo: studentNo, next: levels.elementAtOrNull(l.number)))),
+                _LevelCard(
+                  l, open: open.contains(l.id), done: _done(l), newest: l == lastDone, goal: GoalBar(l, _next(l), _points(l)),
+                  onTap: () => open.contains(l.id)
+                      ? _show(LevelScreen(l, _next(l), widget.points, () => _record(l)))
+                      : _done(l) ? _show(_congratulations(l)) : toast(context, '${l.name} is still locked.'),
+                ),
             ]),
           );
         }))),
@@ -328,20 +377,15 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _goal(Level l) => ValueListenableBuilder(
-    valueListenable: points,
-    builder: (_, p, _) => GoalBar(l, levels.elementAtOrNull(l.number), p[l.id] ?? 0),
-  );
-
   Widget _header(BuildContext context) => Row(children: [
     const CircleAvatar(radius: 36, backgroundImage: AssetImage('assets/images/logo.jpg')),
     const SizedBox(width: 14),
     Expanded(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Hello, ${name.split(' ').first}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, color: soft)),
+        Text('Hello, ${widget.name.split(' ').first}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, color: soft)),
         const SizedBox(height: 2),
         FittedBox(fit: BoxFit.scaleDown, child: Text('The Joker', style: title(22, gold))),
-        if (studentNo != null) Text('ID $studentNo', style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600)),
+        if (widget.studentNo != null) Text('ID ${widget.studentNo}', style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600)),
       ]),
     ),
     const SizedBox(width: 8),
@@ -349,32 +393,33 @@ class HomeScreen extends StatelessWidget {
     IconButton(
         tooltip: 'Sign out', icon: const Icon(Icons.logout, color: soft),
         onPressed: () async {
-          if (await confirm(context, 'Sign out?', 'You can sign in again on this phone without a new code.', 'Sign out')) onSignOut();
+          if (await confirm(context, 'Sign out?', 'You can sign in again on this phone without a new code.', 'Sign out')) widget.onSignOut();
         },
       ),
   ]);
 }
 
 class _LevelCard extends StatelessWidget {
-  const _LevelCard(this.level, this.open, this.goal, this.page);
-  final Widget goal;
-  final Widget Function() page;
+  const _LevelCard(this.level, {required this.open, required this.done, required this.newest, required this.goal, required this.onTap});
   final Level level;
-  final bool open;
+
+  /// [done]: the goal is reached. Only the [newest] such card moves, to spare the battery.
+  final bool open, done, newest;
+  final Widget goal;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final bright = open || done;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Semantics(
-        button: true, label: open ? null : 'Locked',
+        button: true, label: bright ? null : 'Locked',
         child: Material(
           color: card, clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: open ? gold : cardLine, width: open ? 1.5 : 1)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: bright ? gold : cardLine, width: bright ? 1.5 : 1)),
           child: InkWell(
-            onTap: () => open
-                ? Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page()))
-                : toast(context, '${level.name} is still locked.'),
+            onTap: onTap,
             child: Stack(children: [
               // The picture fills the right side and melts into the card.
               Positioned(
@@ -382,9 +427,10 @@ class _LevelCard extends StatelessWidget {
                 child: ShaderMask(
                   blendMode: BlendMode.dstIn,
                   shaderCallback: (r) => const LinearGradient(colors: [Colors.transparent, Colors.black], stops: [0, .42]).createShader(r),
-                  child: Opacity(opacity: open ? 1 : .45, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
+                  child: Opacity(opacity: done ? .6 : open ? 1 : .45, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
                 ),
               ),
+              if (done) Positioned(top: 0, bottom: 0, right: 0, width: 184, child: Fireworks(moving: newest, bursts: 5)),
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 124),
                 child: Padding(
@@ -392,16 +438,23 @@ class _LevelCard extends StatelessWidget {
                   child: Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Level ${level.number}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: open ? gold : soft)),
+                        Text('Level ${level.number}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: bright ? gold : soft)),
                         const SizedBox(height: 5),
-                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(level.name, style: title(26, open ? cream : soft))),
+                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(level.name, style: title(26, bright ? cream : soft))),
                         if (level.subtitle.isNotEmpty) Text(level.subtitle, style: title(15, soft).copyWith(height: 1.5)),
-                        if (level.goal != null) Padding(padding: const EdgeInsets.only(top: 10), child: goal),
+                        if (done) ...[
+                          const SizedBox(height: 10),
+                          const FittedBox(fit: BoxFit.scaleDown, child: Text('Congratulations!', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: gold))),
+                          const Text('Level completed', style: TextStyle(fontSize: 14, height: 1.5)),
+                        ] else if (level.goal != null)
+                          Padding(padding: const EdgeInsets.only(top: 10), child: goal),
                       ]),
                     ),
                     SizedBox(
                       width: 146,
-                      child: open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23))),
+                      child: done
+                          ? const Center(child: CircleAvatar(radius: 26, backgroundColor: gold, child: Icon(Icons.emoji_events, color: ink, size: 28)))
+                          : open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23))),
                     ),
                   ]),
                 ),
@@ -414,72 +467,145 @@ class _LevelCard extends StatelessWidget {
   }
 }
 
-/// One level: its picture and the five skills.
+/// One level: its picture, the student's performance and the five skills.
 class LevelScreen extends StatelessWidget {
-  const LevelScreen(this.level, this.goal, this.record, {super.key});
-  final Widget goal;
-  final Widget Function() record;
+  const LevelScreen(this.level, this.next, this.points, this.record, {super.key});
   final Level level;
+  final Level? next;
+  final ValueListenable<Map<int, num>> points;
+  final Widget Function() record;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SingleChildScrollView(
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Stack(children: [
-          AspectRatio(aspectRatio: 360 / 240, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
-          const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment(0, .1), end: Alignment.bottomCenter, colors: [Color(0x00170B12), stage]),
-          ))),
-          Positioned(
-            top: MediaQuery.paddingOf(context).top + 8, left: 12,
-            child: const CircleAvatar(radius: 24, backgroundColor: Color(0xCC170B12), child: BackButton(color: cream)),
-          ),
-        ]),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Level ${level.number}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: gold)),
-            const SizedBox(height: 4),
-            Text(level.name, style: title(36)),
-            if (level.goal != null) Padding(padding: const EdgeInsets.only(top: 12), child: goal),
-            const SizedBox(height: 20),
-            _Card('Progress record', Icons.fact_check_outlined, record, line: gold),
-            for (final s in skills) _Card(s.name, s.icon, () => SkillScreen(level, s), color: s.red ? wine : card, line: s.red ? wineLine : cardLine),
-          ]),
-        ),
-      ]),
-    ),
-  );
-}
-
-class _Card extends StatelessWidget {
-  const _Card(this.name, this.icon, this.page, {this.color = card, this.line = cardLine});
-  final String name;
-  final IconData icon;
-  final Widget Function() page;
-  final Color color, line;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 11),
-    child: Material(
-      color: color, clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
-      child: InkWell(
-        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page())),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 72), padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Row(children: [
-            Icon(icon, color: gold, size: 30),
-            const SizedBox(width: 18),
-            Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(name, style: title(21)))),
-            const Icon(Icons.chevron_right, color: gold),
+    body: CustomScrollView(slivers: [
+      SliverAppBar(
+        pinned: true, expandedHeight: 236, backgroundColor: stage, surfaceTintColor: Colors.transparent, leadingWidth: 68,
+        leading: const Center(child: CircleAvatar(radius: 22, backgroundColor: Color(0xCC170B12), child: BackButton(color: cream))),
+        flexibleSpace: FlexibleSpaceBar(
+          background: Stack(fit: StackFit.expand, children: [
+            Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true),
+            const DecoratedBox(decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x88170B12), Color(0x00170B12), Color(0xD9170B12), stage], stops: [0, .3, .72, 1]),
+            )),
+            Align(
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Level ${level.number}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: gold)),
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(level.name, style: title(38))),
+                ]),
+              ),
+            ),
           ]),
         ),
       ),
-    ),
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 24),
+        sliver: SliverList.list(children: [
+          ValueListenableBuilder(valueListenable: points, builder: (_, p, _) => _Performance(level, next, p[level.id] ?? 0, record)),
+          const SizedBox(height: 26),
+          Text('Skills', style: title(22)),
+          const SizedBox(height: 14),
+          for (var i = 0; i < skills.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(children: [
+                Expanded(child: _SkillTile(level, skills[i], wide: i + 1 == skills.length)),
+                if (i + 1 < skills.length) ...[const SizedBox(width: 12), Expanded(child: _SkillTile(level, skills[i + 1]))],
+              ]),
+            ),
+        ]),
+      ),
+    ]),
   );
+}
+
+/// The one card on the page that stands out: where the student is, and the way to their grades.
+class _Performance extends StatelessWidget {
+  const _Performance(this.level, this.next, this.points, this.record);
+  final Level level;
+  final Level? next;
+  final num points;
+  final Widget Function() record;
+
+  @override
+  Widget build(BuildContext context) {
+    final goal = level.goal, part = goal == null ? 0.0 : (points / goal).clamp(0, 1).toDouble();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: gold.withValues(alpha: .16), blurRadius: 26, offset: const Offset(0, 6))],
+      ),
+      child: Material(
+        clipBehavior: Clip.antiAlias, color: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: gold, width: 1.5)),
+        child: Ink(
+          decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF9A1B33), Color(0xFF4A1020)])),
+          child: InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => record())),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 20, 12, 20),
+              child: Row(children: [
+                SizedBox.square(
+                  dimension: 78,
+                  child: Stack(fit: StackFit.expand, children: [
+                    CircularProgressIndicator(value: goal == null ? 1 : part, strokeWidth: 7, color: gold, backgroundColor: const Color(0x55170B12), strokeCap: StrokeCap.round),
+                    Center(
+                      child: goal == null
+                          ? const Icon(Icons.insights, color: gold, size: 32)
+                          // Never 100 before the goal is really reached.
+                          : Padding(padding: const EdgeInsets.all(14), child: FittedBox(child: Text('${(part * 100).floor()}%', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)))),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('Performance', style: title(24))),
+                    const SizedBox(height: 7),
+                    Text(goal == null ? '${gradeText(points)} points so far' : '${gradeText(points)} of $goal points', style: const TextStyle(fontSize: 15, height: 1.4, fontWeight: FontWeight.w600)),
+                    Text(goal == null ? 'See your grades' : goalText(level, next, points), style: const TextStyle(fontSize: 15, height: 1.4, color: gold)),
+                  ]),
+                ),
+                const Icon(Icons.chevron_right, color: gold, size: 28),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillTile extends StatelessWidget {
+  const _SkillTile(this.level, this.skill, {this.wide = false});
+  final Level level;
+  final Skill skill;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Container(
+      width: 46, height: 46,
+      decoration: BoxDecoration(color: gold.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)),
+      child: Icon(skill.icon, color: gold, size: 25),
+    );
+    final name = FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(skill.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)));
+    return Material(
+      color: card, clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: cardLine)),
+      child: InkWell(
+        onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SkillScreen(level, skill))),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: wide
+              ? Row(children: [icon, const SizedBox(width: 16), Expanded(child: name), const Icon(Icons.chevron_right, color: soft)])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [icon, const SizedBox(height: 14), name]),
+        ),
+      ),
+    );
+  }
 }
 
 class SkillScreen extends StatelessWidget {
