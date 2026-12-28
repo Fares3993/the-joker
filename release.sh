@@ -20,6 +20,7 @@ trap 'git worktree remove --force "$out"' EXIT
 file="The-Joker-$name.apk"
 [ ! -e "$out/$file" ] || { echo "$name is already released; raise the version"; exit 1; }
 cp "$apk" "$out/$file"
+cp "$apk" "$out/The-Joker.apk"  # fixed link to share: always the newest build
 CODE=$code NAME=$name NOTES=$notes SHA=$(sha256sum "$apk" | cut -d' ' -f1) python3 - > "$out/latest.json" <<'PY'
 import json, os
 e = os.environ
@@ -30,3 +31,4 @@ git -C "$out" add -A
 git -C "$out" commit -qm "The Joker $name"
 git -C "$out" push -q origin apk
 echo "released $name ($code)"
+echo "share: https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker.apk"
