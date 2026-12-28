@@ -1,7 +1,7 @@
 {
- "version_code": 3,
- "version_name": "1.0.2",
- "notes": "Separate boxes for your first, middle and last name, and a simpler sign-in screen.",
- "sha256": "c2ba03d3f86d9622bfa593a670e33cb26e1a21de71915f5b5f7711885ad36fc2",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.2.apk"
+ "version_code": 5,
+ "version_name": "1.0.4",
+ "notes": "A bar at the top now tells you when a new version is out.",
+ "sha256": "6a093adcab09c7e33e2b0f40fbbaaac1ce2c56707bc3cfd1bad0d6b6593610e4",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.4.apk"
 }
