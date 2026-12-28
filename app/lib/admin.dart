@@ -27,7 +27,7 @@ class _AdminScreenState extends State<AdminScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      backgroundColor: night, foregroundColor: cream, toolbarHeight: 68,
+      backgroundColor: stage, foregroundColor: cream, toolbarHeight: 68,
       title: Text(const ['Requests', 'Students', 'Updates', 'Settings'][_tab], style: title(30)),
       actions: [
         TextButton(
@@ -128,14 +128,14 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
   Widget page(List<Widget> children) => ListView(
     physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
     children: [
-      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: goldText))),
+      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: gold))),
       ...children,
     ],
   );
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.children, this.color = const Color(0xFF1C2D50), this.onTap});
+  const _Card({required this.children, this.color = card, this.onTap});
   final VoidCallback? onTap;
   final List<Widget> children;
   final Color color;
@@ -143,7 +143,8 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: Material(
-      color: color, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias,
+      color: color, clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: color == wine ? wineLine : cardLine)),
       child: InkWell(
         onTap: onTap,
         child: Container(
@@ -170,16 +171,16 @@ class _Empty extends StatelessWidget {
 }
 
 List<Widget> _person(Json p) => [
-  if (p['student_no'] != null) Text('ID ${p['student_no']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: goldText)),
+  if (p['student_no'] != null) Text('ID ${p['student_no']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: gold)),
   Text(p['full_name'] ?? '', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
   const SizedBox(height: 4),
   ..._contact(p),
 ];
 
 List<Widget> _contact(Json p) => [
-  SelectableText(p['email'], style: const TextStyle(fontSize: 15, color: goldText)),
+  SelectableText(p['email'], style: const TextStyle(fontSize: 15, color: gold)),
   if (p['phone'] != null) Text(p['phone'], style: const TextStyle(fontSize: 15, height: 1.6)),
-  if (p['device_name'] != null) Text(p['device_name'], style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFFC9C3B8))),
+  if (p['device_name'] != null) Text(p['device_name'], style: const TextStyle(fontSize: 14, height: 1.6, color: soft)),
 ];
 
 String _date(dynamic iso) {
@@ -274,9 +275,9 @@ class _RequestsState extends _TabState<_Requests, Json> {
     final code = r['code'] as String?;
     final left = code == null ? 0 : ((r['ms_left'] as int) - (_clock.elapsedMilliseconds - _fetchedAt)).clamp(0, period * 1000);
     return _Card(
-      color: code == null ? const Color(0xFF1C2D50) : burgundy,
+      color: code == null ? card : wine,
       children: [
-        if (r['new_device'] == true) const Padding(padding: EdgeInsets.only(bottom: 6), child: Text('Wants to change phone', style: TextStyle(color: goldText, fontWeight: FontWeight.w700))),
+        if (r['new_device'] == true) const Padding(padding: EdgeInsets.only(bottom: 6), child: Text('Wants to change phone', style: TextStyle(color: gold, fontWeight: FontWeight.w700))),
         ..._person(r),
         const SizedBox(height: 14),
         if (code == null && r['status'] == 'approved')
@@ -294,7 +295,7 @@ class _RequestsState extends _TabState<_Requests, Json> {
                 fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
                 child: Opacity(
                   opacity: left == 0 ? .3 : 1,
-                  child: Text('${code.substring(0, 3)} ${code.substring(3)}', style: title(44, goldText).copyWith(fontFeatures: const [FontFeature.liningFigures(), FontFeature.tabularFigures()])),
+                  child: Text('${code.substring(0, 3)} ${code.substring(3)}', style: title(44, gold).copyWith(fontFeatures: const [FontFeature.liningFigures(), FontFeature.tabularFigures()])),
                 ),
               ),
             ),
@@ -358,7 +359,7 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
     return page([
       TextField(
         style: inputStyle, onChanged: (v) => setState(() => _query = v),
-        decoration: const InputDecoration(hintText: 'Search by ID, name, email or phone', prefixIcon: Icon(Icons.search, color: Color(0xFF75684F))),
+        decoration: const InputDecoration(hintText: 'Search by ID, name, email or phone', prefixIcon: Icon(Icons.search, color: gold)),
       ),
       const SizedBox(height: 14),
       if (users.isEmpty && blocks.isEmpty)
@@ -370,10 +371,10 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(u['full_name'], style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                Text(u['student_no'] == null ? 'No ID yet' : 'ID ${u['student_no']}', style: const TextStyle(fontSize: 15, color: goldText)),
+                Text(u['student_no'] == null ? 'No ID yet' : 'ID ${u['student_no']}', style: const TextStyle(fontSize: 15, color: gold)),
               ]),
             ),
-            Icon(_open == u['user_id'] ? Icons.expand_less : Icons.expand_more, color: goldText, semanticLabel: _open == u['user_id'] ? 'Hide details' : 'Show details'),
+            Icon(_open == u['user_id'] ? Icons.expand_less : Icons.expand_more, color: gold, semanticLabel: _open == u['user_id'] ? 'Hide details' : 'Show details'),
           ]),
           if (_open == u['user_id']) ...[
           const SizedBox(height: 12),
@@ -394,7 +395,7 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
               child: const Text('Block'),
             ),
             OutlinedButton(
-              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFFC2B8)),
+              style: OutlinedButton.styleFrom(foregroundColor: warn),
               onPressed: () async {
                 if (await confirm(context, 'Delete ${u['full_name']}?', 'The account and all its data are erased for good. They can register again from the start.', 'Delete')) {
                   await act(() => api.call('admin_delete_user', {'p_user_id': u['user_id']}), 'Account deleted');
@@ -503,7 +504,7 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
     return page([
       if (b == null && older.isEmpty) const _Empty('No updates yet', 'New versions show up here by themselves.'),
       if (b != null)
-        _Card(color: burgundy, children: [
+        _Card(color: wine, children: [
           Text('Version ${b['version_name']}', style: title(28)),
           if ('${b['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(b['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
           const SizedBox(height: 10),

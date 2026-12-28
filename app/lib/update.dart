@@ -87,15 +87,15 @@ class UpdateScreen extends StatelessWidget {
   const UpdateScreen({super.key, required this.update});
   final Map<String, dynamic> update;
   @override
-  Widget build(BuildContext context) => CityScreen(
+  Widget build(BuildContext context) => StageScreen(
     bottom: UpdateButton(update: update),
     children: [
-      Text('Update required', style: title(38), textAlign: TextAlign.center),
+      Text('Update required', style: title(30, gold), textAlign: TextAlign.center),
       const SizedBox(height: 12),
       Text('Install version ${update['version_name']} to keep using The Joker.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.5)),
       if ('${update['notes']}'.isNotEmpty) ...[
         const SizedBox(height: 24),
-        Align(alignment: Alignment.centerLeft, child: Text("What's new", style: title(20, goldText))),
+        Align(alignment: Alignment.centerLeft, child: Text("What's new", style: title(20, gold))),
         const SizedBox(height: 6),
         Align(alignment: Alignment.centerLeft, child: Text(update['notes'], style: const TextStyle(fontSize: 16, height: 1.5))),
       ],
@@ -114,12 +114,12 @@ class UpdateBanner extends StatelessWidget {
     color: gold,
     child: InkWell(
       onTap: () => showModalBottomSheet<void>(
-        context: context, isScrollControlled: true, backgroundColor: burgundy,
+        context: context, isScrollControlled: true, backgroundColor: card,
         builder: (c) => SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(26, 30, 26, 24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('Version ${update['version_name']}', style: title(30)),
+              Text('Version ${update['version_name']}', style: title(28, gold)),
               const SizedBox(height: 10),
               Text('${update['notes']}'.isEmpty ? 'A new version is ready.' : update['notes'], style: const TextStyle(fontSize: 16, height: 1.5)),
               const SizedBox(height: 24),

@@ -58,13 +58,13 @@ class NetStrip extends StatelessWidget {
         Expanded(child: MediaQuery.removePadding(context: context, removeBottom: shown, child: child)),
         if (shown)
           Material(
-            color: ink,
+            color: card,
             child: SafeArea(
               top: false,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                 child: Row(children: [
-                  Icon(n.problem != null ? Icons.error_outline : n.offline ? Icons.cloud_off : Icons.cloud_upload_outlined, color: goldText, size: 20),
+                  Icon(n.problem != null ? Icons.error_outline : n.offline ? Icons.cloud_off : Icons.cloud_upload_outlined, color: gold, size: 20),
                   const SizedBox(width: 12),
                   Expanded(child: Text(text, style: const TextStyle(color: cream, fontSize: 14, height: 1.35))),
                   if (n.problem != null) TextButton(onPressed: backend.dismissProblem, child: const Text('OK')),
@@ -170,8 +170,8 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final s = _status;
     if (s == null) {
-      return CityScreen(photo: true, children: [
-        Text('The Joker', style: title(42)),
+      return StageScreen(photo: true, children: [
+        Text('The Joker', style: title(44, gold)),
         const SizedBox(height: 28),
         if (_error == null) const CircularProgressIndicator() else ...[
           Text(_error!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17)),

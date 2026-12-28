@@ -69,7 +69,7 @@ void main() {
 
   setUpAll(() async {
     Future<ByteData> file(String p) async => ByteData.sublistView(await File(p).readAsBytes());
-    await (FontLoader('Playfair')..addFont(file('assets/fonts/Playfair.ttf'))).load();
+    await (FontLoader('Cinzel')..addFont(file('assets/fonts/Cinzel.ttf'))).load();
     await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root != null) await (FontLoader('MaterialIcons')..addFont(file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'))).load();
@@ -290,7 +290,7 @@ void main() {
     String? disk;
     OfflineBackend app() => OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
     await start(t, app());
-    expect(find.text('What is your name?'), findsOneWidget);
+    expect(find.text('Your name'), findsOneWidget);
     b.up = false;
     await t.pump(const Duration(seconds: 50));
     await settle(t);

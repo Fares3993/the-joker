@@ -1,144 +1,182 @@
 import 'package:material_ui/material_ui.dart';
 
-const night = Color(0xFF14223F);
-const deep = Color(0xFF0D1629);
-const burgundy = Color(0xFF5B1826);
+const stage = Color(0xFF0B0807);
+const card = Color(0xFF1D1512);
+const cardLine = Color(0xFF4A3820);
+const wine = Color(0xFF6E0F18);
+const wineLine = Color(0xFFA5303A);
 const gold = Color(0xFFE3B45B);
-const goldText = Color(0xFFF0C878);
-const cream = Color(0xFFF4E9D2);
-const ink = Color(0xFF1B1408);
+const cream = Color(0xFFF6EBD6);
+const soft = Color(0xFFD9CBB2);
+const ink = Color(0xFF1D1204);
+const warn = Color(0xFFFFB4A8);
 
-const serif = 'Playfair';
+const serif = 'Cinzel';
 
 ThemeData jokerTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: gold, brightness: Brightness.dark).copyWith(
-    primary: gold, onPrimary: ink, surface: night, onSurface: cream,
-    secondaryContainer: burgundy, onSecondaryContainer: cream, error: const Color(0xFFFF9C8F),
+    primary: gold, onPrimary: ink, surface: stage, onSurface: cream,
+    secondaryContainer: wine, onSecondaryContainer: cream, error: const Color(0xFFFF9C8F),
   );
-  final field = OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none);
+  OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c, width: w));
   return ThemeData(
     colorScheme: scheme,
     fontFamily: 'Plex',
-    scaffoldBackgroundColor: night,
+    scaffoldBackgroundColor: stage,
     textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Plex', bodyColor: cream, displayColor: cream),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 54),
-        shape: const StadiumBorder(),
+        backgroundColor: Colors.transparent, foregroundColor: ink, disabledForegroundColor: const Color(0xFFA8987C),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         textStyle: const TextStyle(fontFamily: 'Plex', fontSize: 17, fontWeight: FontWeight.w700),
+      ).copyWith(
+        backgroundBuilder: (_, states, child) => Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: states.contains(WidgetState.disabled) ? const [Color(0xFF3A2D1C), Color(0xFF2E2317)] : const [Color(0xFFF3D58F), Color(0xFFC98F35)],
+            ),
+          ),
+          child: child,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: cream, minimumSize: const Size(64, 48), side: const BorderSide(color: Color(0x88F0C878)),
+        foregroundColor: cream, minimumSize: const Size(64, 48), side: const BorderSide(color: Color(0x99E3B45B)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: goldText, minimumSize: const Size(48, 48))),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: gold, minimumSize: const Size(48, 48))),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: cream, border: field,
-      hintStyle: const TextStyle(color: Color(0xFF75684F)),
-      helperStyle: const TextStyle(color: cream), errorMaxLines: 3,
+      filled: true, fillColor: const Color(0xFF1A1311),
+      border: field(const Color(0xFF8A6D3B)), enabledBorder: field(const Color(0xFF8A6D3B)), focusedBorder: field(gold, 2),
+      hintStyle: const TextStyle(color: Color(0xFFA8987C)),
+      helperStyle: const TextStyle(color: soft), errorMaxLines: 3,
     ),
     snackBarTheme: const SnackBarThemeData(backgroundColor: cream, contentTextStyle: TextStyle(fontFamily: 'Plex', color: ink, fontSize: 15), behavior: SnackBarBehavior.floating),
-    dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF1C2D50)),
-    navigationBarTheme: const NavigationBarThemeData(backgroundColor: deep, indicatorColor: burgundy),
+    dialogTheme: const DialogThemeData(backgroundColor: card),
+    navigationBarTheme: const NavigationBarThemeData(backgroundColor: Color(0xFF15100D), indicatorColor: wine),
   );
 }
 
-const inputStyle = TextStyle(color: ink, fontSize: 17);
+const inputStyle = TextStyle(color: cream, fontSize: 17);
 
 TextStyle title(double size, [Color color = cream]) =>
     TextStyle(fontFamily: serif, fontSize: size, height: 1.12, fontWeight: FontWeight.w700, color: color);
 
-/// London at night, drawn on a 390x420 grid and scaled to the width.
-class City extends StatelessWidget {
-  const City({super.key, this.towerLeft = false});
-  final bool towerLeft;
-  @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 390 / 420,
-    child: CustomPaint(painter: _CityPainter(towerLeft)),
-  );
+Path _path(void Function(Path) draw) {
+  final p = Path();
+  draw(p);
+  return p;
 }
 
-class _CityPainter extends CustomPainter {
-  _CityPainter(this.towerLeft);
-  final bool towerLeft;
+/// Theatre curtains, drawn on a 390x300 grid and scaled to the width.
+class Curtains extends StatelessWidget {
+  const Curtains({super.key});
+  @override
+  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 390 / 300, child: CustomPaint(painter: _CurtainPainter()));
+}
 
+class _CurtainPainter extends CustomPainter {
+  const _CurtainPainter();
   @override
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
-    final k = size.width / 390;
-    canvas.scale(k);
-    if (towerLeft) {
-      canvas.translate(390, 0);
-      canvas.scale(-1, 1);
-    }
-    Paint fill(int c) => Paint()..color = Color(c);
-    void poly(int c, List<double> p) => canvas.drawPath(
-      Path()..addPolygon([for (var i = 0; i < p.length; i += 2) Offset(p[i], p[i + 1])], true), fill(c));
-    void box(int c, double l, double t, double r, double b) => canvas.drawRect(Rect.fromLTRB(l, t, r, b), fill(c));
-
-    const sky = Rect.fromLTWH(0, 0, 390, 420);
-    canvas.drawRect(sky, Paint()..shader = const LinearGradient(
-      begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [night, Color(0xFF4A4468)]).createShader(sky));
-    final moon = Path()..addOval(Rect.fromCircle(center: const Offset(92, 96), radius: 34));
-    final bite = Path()..addOval(Rect.fromCircle(center: const Offset(106, 88), radius: 30));
-    canvas.drawPath(Path.combine(PathOperation.difference, moon, bite), fill(0xFFF7DFA5));
-    poly(0xFF2A3357, [0, 420, 0, 330, 34, 330, 34, 300, 70, 300, 70, 336, 112, 336, 112, 310, 150, 310, 150, 350, 200, 350, 200, 320, 238, 320, 238, 420]);
-    box(0xFFC08A3E, 262, 170, 336, 420);
-    box(0xFF8E5F2A, 310, 170, 336, 420);
-    box(0xFFD9A552, 262, 96, 336, 158);
-    box(0xFFA87432, 310, 96, 336, 158);
-    box(0xFFD9A552, 254, 158, 344, 170);
-    poly(0xFF5B2230, [256, 96, 342, 96, 318, 52, 280, 52]);
-    poly(0xFF5B2230, [284, 52, 314, 52, 299, 6]);
-    canvas.drawCircle(const Offset(299, 127), 25, fill(0xFFFFF3CF));
-    final hand = Paint()..color = const Color(0xFF2A1A12)..strokeWidth = 3..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(299, 127), const Offset(299, 110), hand);
-    canvas.drawLine(const Offset(299, 127), const Offset(311, 133), hand);
-    for (final x in [274.0, 288.0, 302.0]) {
-      box(0xFF8E5F2A, x, 190, x + 4, 420);
+    canvas.scale(size.width / 390);
+    canvas.drawPath(_path((p) => p..lineTo(390, 0)..lineTo(390, 40)..cubicTo(330, 90, 260, 104, 195, 104)..cubicTo(130, 104, 60, 90, 0, 40)..close()), Paint()..color = wine);
+    for (final right in [false, true]) {
+      if (right) {
+        canvas.translate(390, 0);
+        canvas.scale(-1, 1);
+      }
+      canvas.drawPath(_path((p) => p..lineTo(120, 0)..cubicTo(110, 120, 70, 220, 0, 290)..close()), Paint()..color = const Color(0xFF8E1520));
+      canvas.drawPath(_path((p) => p..moveTo(40, 0)..lineTo(75, 0)..cubicTo(70, 90, 45, 170, 0, 230)..lineTo(0, 190)..cubicTo(28, 130, 40, 70, 40, 0)..close()), Paint()..color = const Color(0xFF5A0B13));
+      canvas.drawPath(_path((p) => p..moveTo(0, 290)..cubicTo(70, 220, 110, 120, 120, 0)), Paint()..color = gold..style = PaintingStyle.stroke..strokeWidth = 3);
     }
   }
 
   @override
-  bool shouldRepaint(_CityPainter old) => old.towerLeft != towerLeft;
+  bool shouldRepaint(_CurtainPainter old) => false;
 }
 
-/// City on top, burgundy panel below. Scrolls when the keyboard is open.
-class CityScreen extends StatelessWidget {
-  const CityScreen({super.key, required this.children, this.photo = false, this.bottom});
+/// The joker's hat, on a 200x150 grid.
+class Hat extends StatelessWidget {
+  const Hat({super.key, required this.width});
+  final double width;
+  @override
+  Widget build(BuildContext context) => SizedBox(width: width, height: width * .75, child: const CustomPaint(painter: _HatPainter()));
+}
+
+class _HatPainter extends CustomPainter {
+  const _HatPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 200);
+    void fill(int c, void Function(Path) draw) => canvas.drawPath(_path(draw), Paint()..color = Color(c));
+    fill(0xFFB3202C, (p) => p..moveTo(100, 122)..lineTo(50, 122)..cubicTo(50, 82, 42, 62, 16, 76)..cubicTo(22, 28, 80, 22, 100, 70)..close());
+    fill(0xFF3A2A20, (p) => p..moveTo(100, 122)..lineTo(150, 122)..cubicTo(150, 82, 158, 62, 184, 76)..cubicTo(178, 28, 120, 22, 100, 70)..close());
+    fill(0xFFD43A3F, (p) => p..moveTo(68, 122)..cubicTo(66, 74, 76, 42, 102, 14)..cubicTo(126, 46, 134, 78, 132, 122)..close());
+    fill(0x38000000, (p) => p..moveTo(102, 14)..cubicTo(126, 46, 134, 78, 132, 122)..lineTo(104, 122)..cubicTo(112, 84, 110, 46, 102, 14)..close());
+    fill(0xFFE3B45B, (p) => p..addPolygon(const [
+      Offset(46, 118), Offset(154, 118), Offset(150, 136), Offset(134, 146), Offset(117, 136),
+      Offset(100, 148), Offset(83, 136), Offset(66, 146), Offset(50, 136),
+    ], true));
+    for (final c in const [Offset(16, 80), Offset(184, 80), Offset(102, 13)]) {
+      canvas.drawCircle(c, 9, Paint()..color = const Color(0xFFF3D58F));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HatPainter old) => false;
+}
+
+/// Curtains, then the photo or the hat, the text, and the buttons at the bottom.
+/// Scrolls when the keyboard is open.
+class StageScreen extends StatelessWidget {
+  const StageScreen({super.key, required this.children, this.photo = false, this.hat = 190, this.bottom});
   final List<Widget> children;
   final bool photo;
+  final double hat;
   final Widget? bottom;
 
   @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
     return Scaffold(
       body: LayoutBuilder(builder: (context, box) {
-        final cityH = (box.maxHeight * .36).clamp(120.0, 330.0);
-        const r = 100.0;
+        // Against the whole screen, so nothing shrinks when the keyboard opens.
+        final screen = MediaQuery.sizeOf(context), small = screen.height < 700;
+        final circle = (screen.height * .332).clamp(150.0, screen.width * .72);
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: box.maxHeight),
             child: Stack(children: [
-              const Positioned(top: 0, left: 0, right: 0, child: City()),
+              const Positioned(top: 0, left: 0, right: 0, child: Curtains()),
               Container(
-                margin: EdgeInsets.only(top: cityH),
-                constraints: BoxConstraints(minHeight: box.maxHeight - cityH),
-                padding: EdgeInsets.fromLTRB(26, photo ? r + 22 : 36, 26, 28 + MediaQuery.paddingOf(context).bottom),
-                decoration: const BoxDecoration(color: burgundy, borderRadius: BorderRadius.vertical(top: Radius.circular(36))),
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                padding: EdgeInsets.fromLTRB(26, small ? 48 : photo ? 96 : hat < 150 ? 72 : 120, 26, 28 + safe.bottom),
                 child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Column(children: children),
+                  Column(children: [
+                    if (photo)
+                      Container(
+                        width: circle, height: circle,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          image: DecorationImage(image: AssetImage('assets/images/logo.jpg'), fit: BoxFit.cover),
+                          boxShadow: [BoxShadow(color: Color(0x59E3B45B), blurRadius: 60, offset: Offset(0, 18))],
+                        ),
+                      )
+                    else
+                      Hat(width: small ? hat * .7 : hat),
+                    SizedBox(height: photo ? 34 : 28),
+                    ...children,
+                  ]),
                   if (bottom != null) Padding(padding: const EdgeInsets.only(top: 28), child: SizedBox(width: double.infinity, child: bottom)),
                 ]),
               ),
-              if (photo)
-                Positioned(
-                  top: cityH - r, left: 0, right: 0,
-                  child: const Center(child: CircleAvatar(radius: r, backgroundImage: AssetImage('assets/images/logo.jpg'))),
-                ),
             ]),
           ),
         );
