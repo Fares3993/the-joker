@@ -1,0 +1,166 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:the_joker/admin.dart';
+import 'package:the_joker/backend.dart';
+import 'package:the_joker/main.dart';
+import 'package:the_joker/student.dart';
+
+import 'fake_backend.dart';
+
+const device = Device('test-device', 'Test phone', 1, '1.0.0');
+const shots = bool.fromEnvironment('SHOTS');
+
+Future<void> start(WidgetTester t, FakeBackend b, {Size size = const Size(390, 844)}) async {
+  t.view.physicalSize = size * 2;
+  t.view.devicePixelRatio = 2;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(JokerApp(backend: b, device: device));
+  await t.runAsync(() => precacheImage(const AssetImage('assets/images/logo.jpg'), t.element(find.byType(Gate))));
+  await settle(t);
+}
+
+Future<void> settle(WidgetTester t) async {
+  for (var i = 0; i < 8; i++) {
+    await t.pump(const Duration(milliseconds: 120));
+  }
+}
+
+Future<void> shot(WidgetTester t, String name) async {
+  if (shots) await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/$name.png'));
+}
+
+Future<void> end(WidgetTester t) async {
+  await t.pumpWidget(const SizedBox());
+  await t.pump(const Duration(minutes: 1));
+}
+
+void main() {
+  setUpAll(() async {
+    Future<ByteData> file(String p) async => ByteData.sublistView(await File(p).readAsBytes());
+    await (FontLoader('Playfair')..addFont(file('assets/fonts/Playfair.ttf'))).load();
+    await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
+    final root = Platform.environment['FLUTTER_ROOT'];
+    if (root != null) await (FontLoader('MaterialIcons')..addFont(file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'))).load();
+  });
+
+  testWidgets('student: login, name, code, home', (t) async {
+    final b = FakeBackend(autoApprove: false);
+    await start(t, b);
+    await shot(t, '1-login');
+    await t.tap(find.text('Continue with Google'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Ahmed Samir');
+    await t.tap(find.text('Continue'));
+    await settle(t);
+    expect(find.textContaining('first, middle and last.'), findsOneWidget);
+    await shot(t, '2-name');
+    await t.enterText(find.byType(TextField).first, 'Ahmed Samir Ali');
+    await t.tap(find.text('Continue'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), '111111');
+    await settle(t);
+    expect(find.textContaining('not approved'), findsOneWidget);
+    b.approve();
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    final wrong = b.code == '123456' ? '654321' : '123456';
+    await t.enterText(find.byType(TextField), wrong);
+    await settle(t);
+    expect(find.textContaining('Wrong code'), findsOneWidget);
+    await t.enterText(find.byType(TextField), b.code.substring(0, 4));
+    await settle(t);
+    await shot(t, '3-code');
+    await t.enterText(find.byType(TextField), b.code);
+    await settle(t);
+    expect(find.text('Speaking'), findsOneWidget);
+    expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
+    await shot(t, '4-home');
+    await t.tap(find.text('Reading'));
+    await settle(t);
+    b.state = 'blocked';
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(find.text('Account blocked'), findsOneWidget, reason: 'a block closes open pages');
+    await end(t);
+  });
+
+  testWidgets('admin: approve, delete, block, settings', (t) async {
+    final b = FakeBackend()..googleAccount = 'admin';
+    await start(t, b);
+    await t.tap(find.text('Continue with Google'));
+    await settle(t);
+    expect(find.text('Requests'), findsWidgets, reason: 'an admin goes straight in, with no name or code');
+    await t.tap(find.text('Approve').first);
+    await settle(t);
+    expect(find.text('${b.code.substring(0, 3)} ${b.code.substring(3)}'), findsOneWidget);
+    await shot(t, '5-admin-requests');
+    await t.tap(find.text('Students'));
+    await settle(t);
+    await shot(t, '6-admin-students');
+    await t.tap(find.text('Delete account').first);
+    await settle(t);
+    await t.tap(find.text('Delete'));
+    await settle(t);
+    expect(find.text('Ahmed Samir Ali'), findsNothing);
+    await t.tap(find.text('Block'));
+    await settle(t);
+    await t.tap(find.text('Block').last);
+    await settle(t);
+    expect(find.text('Unblock'), findsOneWidget);
+    await t.tap(find.text('Settings'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'friend@gmail.com');
+    await t.tap(find.text('Add admin'));
+    await settle(t);
+    expect(b.admins, ['friend@gmail.com']);
+    await shot(t, '7-admin-settings');
+    await end(t);
+  });
+
+  testWidgets('mandatory update hides everything, optional only offers', (t) async {
+    final b = FakeBackend()..update = {'version_code': 2, 'version_name': '1.1.0', 'notes': 'New listening lessons.', 'mandatory': true};
+    await start(t, b);
+    expect(find.text('Update required'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
+    await shot(t, '8-update');
+    b.update!['mandatory'] = false;
+    b..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(find.text('Version 1.1.0 is ready'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('small phone with large text has no overflow', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.4;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final b = FakeBackend(autoApprove: false);
+    await start(t, b, size: const Size(320, 568));
+    b.enterAs('student');
+    await settle(t);
+    for (final s in ['otp', 'active', 'blocked']) {
+      b..state = s..name = 'Ahmed Samir Ali';
+      await t.pump(const Duration(seconds: 50));
+      await settle(t);
+    }
+    b.enterAs('admin');
+    await settle(t);
+    await t.tap(find.text('Approve').first);
+    await settle(t);
+    for (final tab in ['Students', 'Updates', 'Settings']) {
+      await t.tap(find.text(tab).last);
+      await settle(t);
+    }
+    await end(t);
+  });
+
+  test('digits and phone numbers', () {
+    expect(latinDigits('\u0661\u0662\u0663\u06F4'), '1234');
+    expect(whatsappNumber('01012345678'), '201012345678');
+    expect(whatsappNumber('+966 50 123 4567'), '966501234567');
+    expect(whatsappNumber('00201012345678'), '201012345678');
+  });
+}

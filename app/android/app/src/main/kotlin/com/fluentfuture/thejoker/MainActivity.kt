@@ -1,0 +1,99 @@
+package com.fluentfuture.thejoker
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.core.content.FileProvider
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.security.MessageDigest
+
+class MainActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Blocks screenshots, screen recording and the recent-apps preview.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "joker/device")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "device" -> result.success(device())
+                        "apkInfo" -> result.success(apkInfo(call.arguments as String))
+                        "install" -> result.success(install(call.arguments as String))
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("native", e.message, null)
+                }
+            }
+    }
+
+    // ANDROID_ID is stable across reinstalls of an app signed with the same key;
+    // it changes after a factory reset.
+    @SuppressLint("HardwareIds")
+    private fun device(): Map<String, Any?> {
+        val me = packageManager.getPackageInfo(packageName, 0)
+        return mapOf(
+            "id" to Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID),
+            "name" to "${Build.MANUFACTURER} ${Build.MODEL}",
+            "versionCode" to code(me),
+            "versionName" to me.versionName,
+        )
+    }
+
+    private fun code(info: PackageInfo): Int =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt()
+        else @Suppress("DEPRECATION") info.versionCode
+
+    /** What an admin is about to publish, and whether phones could really install it. */
+    private fun apkInfo(path: String): Map<String, Any?>? {
+        val info = packageManager.getPackageArchiveInfo(path, signFlag()) ?: return null
+        val mine = signers(packageManager.getPackageInfo(packageName, signFlag()))
+        val theirs = signers(info)
+        return mapOf(
+            "versionCode" to code(info),
+            "versionName" to info.versionName,
+            "samePackage" to (info.packageName == packageName),
+            "sameSigner" to (theirs.isNotEmpty() && theirs == mine),
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signFlag() =
+        if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+        else PackageManager.GET_SIGNATURES
+
+    @Suppress("DEPRECATION")
+    private fun signers(info: PackageInfo): Set<String> {
+        val all = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+        return all.orEmpty().map { s ->
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    /** False when the user first has to allow installs from this app (settings page opened). */
+    private fun install(path: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return false
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(path))
+        startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+        return true
+    }
+}

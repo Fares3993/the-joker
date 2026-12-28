@@ -1,0 +1,570 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'backend.dart';
+import 'student.dart';
+import 'theme.dart';
+import 'update.dart';
+
+typedef Json = Map<String, dynamic>;
+List<Json> _list(dynamic v) => [for (final x in v as List) Json.from(x as Map)];
+
+class AdminScreen extends StatefulWidget {
+  const AdminScreen({super.key, required this.api, required this.isOwner, required this.email, this.update});
+  final Backend api;
+  final bool isOwner;
+  final String email;
+  final Json? update;
+  @override
+  State<AdminScreen> createState() => _AdminScreenState();
+}
+
+class _AdminScreenState extends State<AdminScreen> {
+  int _tab = 0;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      backgroundColor: night, foregroundColor: cream, toolbarHeight: 68,
+      title: Text(const ['Requests', 'Students', 'Updates', 'Settings'][_tab], style: title(30)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const HomeScreen(name: 'Teacher'))),
+          child: const Text('View course'),
+        ),
+        const SizedBox(width: 8),
+      ],
+    ),
+    body: Column(children: [
+      if (widget.update != null) UpdateBanner(update: widget.update!),
+      Expanded(
+        child: switch (_tab) {
+          0 => _Requests(widget.api),
+          1 => _Students(widget.api),
+          2 => _Updates(widget.api),
+          _ => _Settings(widget.api, widget.isOwner, widget.email),
+        },
+      ),
+    ]),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i),
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.notifications_outlined), label: 'Requests'),
+        NavigationDestination(icon: Icon(Icons.people_outline), label: 'Students'),
+        NavigationDestination(icon: Icon(Icons.system_update_outlined), label: 'Updates'),
+        NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
+      ],
+    ),
+  );
+}
+
+/// Loading, error and pull-to-refresh, shared by the tabs.
+abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
+  T? data;
+  String? error;
+  bool working = false;
+  Backend get api;
+  Future<T> fetch();
+  Widget content(T data);
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final d = await fetch();
+      if (mounted) setState(() { data = d; error = null; });
+    } catch (e) {
+      if (mounted) setState(() => error = errorText(e));
+    }
+  }
+
+  /// Runs a change, reports it, reloads.
+  Future<bool> act(Future<dynamic> Function() f, [String? done]) async {
+    if (working) return false;
+    setState(() => working = true);
+    try {
+      await f();
+      if (mounted && done != null) toast(context, done);
+      await load();
+      return true;
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+      return false;
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = data;
+    if (d == null) {
+      return Center(
+        child: error == null
+            ? const CircularProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(error!, textAlign: TextAlign.center),
+                TextButton(onPressed: load, child: const Text('Try again')),
+              ]),
+      );
+    }
+    return RefreshIndicator(onRefresh: load, child: content(d));
+  }
+
+  Widget page(List<Widget> children) => ListView(
+    physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    children: [
+      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: goldText))),
+      ...children,
+    ],
+  );
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.children, this.color = const Color(0xFF1C2D50)});
+  final List<Widget> children;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(18), width: double.infinity,
+    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+  );
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty(this.head, this.body);
+  final String head, body;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 90, 20, 40),
+    child: Column(children: [
+      Text(head, style: title(26), textAlign: TextAlign.center),
+      const SizedBox(height: 8),
+      Text(body, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.5)),
+    ]),
+  );
+}
+
+List<Widget> _person(Json p) => [
+  Text(p['full_name'] ?? '', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+  const SizedBox(height: 4),
+  SelectableText(p['email'], style: const TextStyle(fontSize: 15, color: goldText)),
+  if (p['phone'] != null) Text(p['phone'], style: const TextStyle(fontSize: 15, height: 1.6)),
+  if (p['device_name'] != null) Text(p['device_name'], style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFFC9C3B8))),
+];
+
+String _date(dynamic iso) {
+  final d = DateTime.tryParse('$iso')?.toLocal();
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return d == null ? '' : '${d.day} ${m[d.month - 1]} ${d.year}';
+}
+
+/// 010… is an Egyptian number; anything with a country code is kept.
+String whatsappNumber(String phone) {
+  var p = phone.replaceAll(RegExp('[^0-9]'), '');
+  if (p.startsWith('00')) return p.substring(2);
+  if (!phone.startsWith('+') && p.startsWith('01') && p.length == 11) p = '2$p';
+  return p;
+}
+
+// ---------- requests ----------
+
+class _Requests extends StatefulWidget {
+  const _Requests(this.api);
+  final Backend api;
+  @override
+  State<_Requests> createState() => _RequestsState();
+}
+
+class _RequestsState extends _TabState<_Requests, Json> {
+  final _clock = Stopwatch()..start();
+  Timer? _tick;
+  bool _loading = false;
+  int _fetchedAt = 0;
+
+  @override
+  Backend get api => widget.api;
+
+  @override
+  Future<Json> fetch() async {
+    final d = Json.from(await api.call('admin_requests').timeout(const Duration(seconds: 15)));
+    _fetchedAt = _clock.elapsedMilliseconds;
+    return d;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+      // Codes rotate only while an admin is looking, which also keeps within the free limits.
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (!mounted || (life != null && life != AppLifecycleState.resumed)) return;
+      final since = _clock.elapsedMilliseconds - _fetchedAt;
+      final items = data == null ? const <Json>[] : _list(data!['items']);
+      final expired = items.any((r) => r['ms_left'] != null && (r['ms_left'] as int) <= since);
+      if ((expired || since > 4000) && !_loading && !working) {
+        _loading = true;
+        await load();
+        _loading = false;
+      } else if (items.any((r) => r['ms_left'] != null)) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    unawaited(api.call('admin_requests_stop'));
+    super.dispose();
+  }
+
+  Future<void> _decide(Json r, bool approve) => act(() async {
+    final done = await api.call('admin_decide', {'p_user_id': r['user_id'], 'p_device_id': r['device_id'], 'p_approve': approve});
+    if (done != true && mounted) toast(context, 'This request has changed. Check it again.');
+  });
+
+  @override
+  Widget content(Json data) {
+    final items = _list(data['items']);
+    final open = items.where((r) => r['status'] != 'rejected'), declined = items.where((r) => r['status'] == 'rejected');
+    return page([
+      if (open.isEmpty) const _Empty('No requests waiting', 'When someone tries to get in, they show up here.'),
+      for (final r in open) _request(r, data['period']),
+      if (declined.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 20, 4, 12), child: Text('Declined', style: title(22))),
+      for (final r in declined)
+        _Card(children: [
+          ..._person(r),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: working ? null : () => _decide(r, true), child: const Text('Approve after all')),
+        ]),
+    ]);
+  }
+
+  Widget _request(Json r, int period) {
+    final code = r['code'] as String?;
+    final left = code == null ? 0 : ((r['ms_left'] as int) - (_clock.elapsedMilliseconds - _fetchedAt)).clamp(0, period * 1000);
+    return _Card(
+      color: code == null ? const Color(0xFF1C2D50) : burgundy,
+      children: [
+        if (r['new_device'] == true) const Padding(padding: EdgeInsets.only(bottom: 6), child: Text('Wants to change phone', style: TextStyle(color: goldText, fontWeight: FontWeight.w700))),
+        ..._person(r),
+        const SizedBox(height: 14),
+        if (code == null && r['status'] == 'approved')
+          const Text('Making a code…')
+        else if (code == null)
+          Row(children: [
+            Expanded(child: FilledButton(onPressed: working ? null : () => _decide(r, true), child: const Text('Approve'))),
+            const SizedBox(width: 10),
+            Expanded(child: OutlinedButton(onPressed: working ? null : () => _decide(r, false), child: const Text('Decline'))),
+          ])
+        else ...[
+          Row(children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: Opacity(
+                  opacity: left == 0 ? .3 : 1,
+                  child: Text('${code.substring(0, 3)} ${code.substring(3)}', style: title(44, goldText).copyWith(fontFeatures: const [FontFeature.liningFigures(), FontFeature.tabularFigures()])),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox.square(
+              dimension: 50,
+              child: Stack(alignment: Alignment.center, children: [
+                Positioned.fill(child: CircularProgressIndicator(value: left / (period * 1000), strokeWidth: 5, backgroundColor: Colors.black26)),
+                Text('${(left / 1000).ceil()}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (r['phone'] != null)
+              FilledButton(
+                onPressed: () async {
+                  final text = Uri.encodeComponent('Your The Joker code is $code. It changes every $period seconds, so enter it now.');
+                  if (!await launchUrl(Uri.parse('https://wa.me/${whatsappNumber(r['phone'])}?text=$text'), mode: LaunchMode.externalApplication) && mounted) {
+                    toast(context, 'WhatsApp could not be opened.');
+                  }
+                },
+                child: const Text('WhatsApp'),
+              ),
+            OutlinedButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (mounted) toast(context, 'Code copied');
+              },
+              child: const Text('Copy code'),
+            ),
+            TextButton(onPressed: working ? null : () => _decide(r, false), child: const Text('Cancel approval')),
+          ]),
+        ],
+      ],
+    );
+  }
+}
+
+// ---------- students ----------
+
+class _Students extends StatefulWidget {
+  const _Students(this.api);
+  final Backend api;
+  @override
+  State<_Students> createState() => _StudentsState();
+}
+
+class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
+  String _query = '';
+  @override
+  Backend get api => widget.api;
+  @override
+  Future<(List<Json>, List<Json>)> fetch() async => (_list(await api.call('admin_users')), _list(await api.call('admin_blocks')));
+
+  @override
+  Widget content((List<Json>, List<Json>) data) {
+    bool match(Json u) => '${u['full_name']} ${u['email']} ${u['phone'] ?? ''}'.toLowerCase().contains(_query.toLowerCase().trim());
+    final users = data.$1.where(match), blocks = data.$2.where(match);
+    return page([
+      TextField(
+        style: inputStyle, onChanged: (v) => setState(() => _query = v),
+        decoration: const InputDecoration(hintText: 'Search by name, email or phone', prefixIcon: Icon(Icons.search, color: Color(0xFF75684F))),
+      ),
+      const SizedBox(height: 14),
+      if (users.isEmpty && blocks.isEmpty)
+        _Empty(_query.isEmpty ? 'No students yet' : 'No match', _query.isEmpty ? 'Students appear here once they register.' : 'Try another name or email.'),
+      for (final u in users)
+        _Card(children: [
+          ..._person(u),
+          const SizedBox(height: 4),
+          Text(
+            u['activated_at'] == null ? 'Has not entered a code yet' : 'Joined ${_date(u['activated_at'])}, last seen ${_date(u['last_seen'])}',
+            style: const TextStyle(fontSize: 14),
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton(
+              onPressed: () async {
+                if (await confirm(context, 'Block ${u['full_name']}?', 'They are locked out now, on this Gmail and this phone, until you unblock them.', 'Block')) {
+                  await act(() => api.call('admin_block_user', {'p_user_id': u['user_id']}), 'Blocked');
+                }
+              },
+              child: const Text('Block'),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFFC2B8)),
+              onPressed: () async {
+                if (await confirm(context, 'Delete ${u['full_name']}?', 'The account and all its data are erased for good. They can register again from the start.', 'Delete')) {
+                  await act(() => api.call('admin_delete_user', {'p_user_id': u['user_id']}), 'Account deleted');
+                }
+              },
+              child: const Text('Delete account'),
+            ),
+          ]),
+        ]),
+      if (blocks.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 20, 4, 12), child: Text('Blocked', style: title(22))),
+      for (final b in blocks)
+        _Card(children: [
+          ..._person(b),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: () => act(() => api.call('admin_unblock', {'p_email': b['email']}), 'Unblocked'), child: const Text('Unblock')),
+        ]),
+    ]);
+  }
+}
+
+// ---------- updates ----------
+
+class _Updates extends StatefulWidget {
+  const _Updates(this.api);
+  final Backend api;
+  @override
+  State<_Updates> createState() => _UpdatesState();
+}
+
+class _UpdatesState extends _TabState<_Updates, List<Json>> {
+  final _link = TextEditingController();
+  double? _progress;
+
+  @override
+  void dispose() {
+    _link.dispose();
+    super.dispose();
+  }
+
+  @override
+  Backend get api => widget.api;
+  @override
+  Future<List<Json>> fetch() async => _list(await api.call('admin_releases'));
+
+  Future<void> _publish() async {
+    final url = _link.text.trim();
+    if (!url.startsWith('https://')) return toast(context, 'Paste the download link of the APK first.');
+    // Fetch it exactly as a student's phone will, so a private or broken link is caught here.
+    setState(() { _progress = 0; working = true; });
+    Json? info;
+    String? hash;
+    try {
+      final file = await downloadApk(url, onProgress: (p) {
+        if (mounted) setState(() => _progress = p);
+      });
+      hash = await fileHash(file);
+      info = await Device.apkInfo(file.path).catchError((Object _) => null);
+    } catch (_) {
+      if (mounted) toast(context, 'That link did not download. Make sure it is public and try again.');
+      return;
+    } finally {
+      if (mounted) setState(() { _progress = null; working = false; });
+    }
+    if (!mounted) return;
+    // Any of these would lock every student out behind an update that cannot install.
+    final problem = info == null
+        ? 'That file is not an Android app (APK).'
+        : info['samePackage'] != true
+        ? 'That APK is a different app, not The Joker.'
+        : info['sameSigner'] != true
+        ? 'That APK was signed with a different key, so phones would refuse it.'
+        : null;
+    if (problem != null) return toast(context, problem);
+
+    final notes = TextEditingController();
+    var mandatory = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          scrollable: true,
+          title: Text('Publish version ${info!['versionName']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: notes, style: inputStyle, minLines: 3, maxLines: 6, decoration: const InputDecoration(hintText: "What's new?")),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero, value: mandatory, onChanged: (v) => set(() => mandatory = v),
+              title: const Text('Required'), subtitle: const Text('Nobody can open the app until they update'),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Publish')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final done = await act(() => api.call('admin_publish', {
+      'p_version_code': info!['versionCode'], 'p_version_name': info['versionName'], 'p_url': url, 'p_sha256': hash,
+      'p_notes': notes.text.trim(), 'p_mandatory': mandatory,
+    }), 'Update published');
+    if (done) _link.clear();
+  }
+
+  @override
+  Widget content(List<Json> data) => page([
+    TextField(controller: _link, style: inputStyle, keyboardType: TextInputType.url, autocorrect: false, decoration: const InputDecoration(hintText: 'Link to the new APK')),
+    const SizedBox(height: 10),
+    FilledButton(
+      onPressed: working ? null : _publish,
+      child: Text(_progress != null ? 'Checking the file ${(_progress! * 100).round()}%' : 'Publish a new version'),
+    ),
+    const SizedBox(height: 18),
+    if (data.isEmpty) const _Empty('No updates yet', 'Paste a link to an APK and every student gets it inside the app.'),
+    for (final r in data)
+      _Card(children: [
+        Text('Version ${r['version_name']}', style: title(24)),
+        if ('${r['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(r['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero, title: const Text('Required for everyone'), value: r['mandatory'],
+          onChanged: working ? null : (v) => act(() => api.call('admin_set_mandatory', {'p_version_code': r['version_code'], 'p_mandatory': v})),
+        ),
+        TextButton(
+          onPressed: () async {
+            if (await confirm(context, 'Withdraw version ${r['version_name']}?', 'Students will no longer be offered it. Phones that already updated keep it.', 'Withdraw')) {
+              await act(() => api.call('admin_delete_release', {'p_version_code': r['version_code']}), 'Withdrawn');
+            }
+          },
+          child: const Text('Withdraw'),
+        ),
+      ]),
+  ]);
+}
+
+// ---------- settings ----------
+
+class _Settings extends StatefulWidget {
+  const _Settings(this.api, this.isOwner, this.email);
+  final Backend api;
+  final bool isOwner;
+  final String email;
+  @override
+  State<_Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends _TabState<_Settings, Json> {
+  final _admin = TextEditingController();
+  @override
+  Backend get api => widget.api;
+  @override
+  Future<Json> fetch() async => Json.from(await api.call('admin_settings'));
+
+  @override
+  void dispose() {
+    _admin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget content(Json data) {
+    const periods = {30: '30 sec', 60: '1 min', 120: '2 min', 300: '5 min'};
+    return page([
+      _Card(children: [
+        Text('Admins', style: title(22)),
+        const SizedBox(height: 10),
+        Text(data['owner_email'] == null ? 'You are an admin. Only the main admin can add or remove admins.' : '${data['owner_email']}\nMain admin', style: const TextStyle(fontSize: 15, height: 1.5)),
+        for (final a in data['admins'] as List)
+          Row(children: [
+            Expanded(child: Text('$a', style: const TextStyle(fontSize: 15))),
+            if (widget.isOwner)
+              TextButton(
+                onPressed: () async {
+                  if (await confirm(context, 'Remove admin?', '$a will become a normal student.', 'Remove')) {
+                    await act(() => api.call('owner_remove_admin', {'p_email': a}), 'Admin removed');
+                  }
+                },
+                child: const Text('Remove'),
+              ),
+          ]),
+        if (widget.isOwner) ...[
+          const SizedBox(height: 14),
+          TextField(controller: _admin, style: inputStyle, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(hintText: 'Gmail of the new admin')),
+          const SizedBox(height: 10),
+          FilledButton(
+            onPressed: working ? null : () async {
+              if (await act(() => api.call('owner_add_admin', {'p_email': _admin.text}), 'Admin added')) _admin.clear();
+            },
+            child: const Text('Add admin'),
+          ),
+        ],
+      ]),
+      _Card(children: [
+        Text('Code changes every', style: title(22)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final p in periods.entries)
+            ChoiceChip(
+              label: Text(p.value), selected: data['otp_period'] == p.key,
+              onSelected: working ? null : (_) => act(() => api.call('admin_set_period', {'p_seconds': p.key})),
+            ),
+        ]),
+      ]),
+      Padding(padding: const EdgeInsets.all(4), child: Text('Signed in as ${widget.email}', style: const TextStyle(fontSize: 14))),
+      OutlinedButton(onPressed: api.signOut, child: const Text('Sign out')),
+    ]);
+  }
+}

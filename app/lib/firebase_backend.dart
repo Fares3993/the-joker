@@ -1,0 +1,451 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+
+import 'backend.dart';
+
+typedef _Doc = Map<String, dynamic>;
+
+/// Firebase free plan: there is no server code, so firestore.rules enforces every limit.
+/// This class only asks; whatever it asks for, the rules may refuse.
+class FirebaseBackend implements Backend {
+  FirebaseBackend() {
+    _db.settings = const Settings(persistenceEnabled: false);
+    _authSub = _auth.authStateChanges().listen((_) => _watchMe());
+    _releaseSub = _onChange(_db.collection('releases').snapshots());
+  }
+
+  /// Apps Script address that e-mails the admins; empty means no e-mail.
+  static const notifyUrl = String.fromEnvironment('NOTIFY_URL');
+  static const _online = GetOptions(source: Source.server);
+
+  final _db = FirebaseFirestore.instance;
+  final _auth = FirebaseAuth.instance;
+  final _changes = StreamController<void>.broadcast();
+  final _random = Random.secure();
+  final _mine = <StreamSubscription<void>>[];
+  // ignore: unused_field, kept for the life of the app
+  late final StreamSubscription<void> _authSub, _releaseSub;
+  String? _ownerUid;
+
+  DocumentReference<_Doc> _doc(String col, String id) => _db.collection(col).doc(id);
+  User get _user => _auth.currentUser!;
+  String get _email => _user.email!.toLowerCase();
+  static final _now = FieldValue.serverTimestamp();
+  static const _perUser = ['users', 'devices', 'requests', 'codes', 'attempts'];
+
+  static bool _denied(Object e) => e is FirebaseException && e.code == 'permission-denied';
+
+  Future<_Doc?> _get(String col, String id) async => (await _doc(col, id).get(_online)).data();
+
+  // The first snapshot repeats what my_status just read, so only later ones count.
+  StreamSubscription<void> _onChange(Stream<Object?> s) =>
+      s.skip(1).listen((_) => _changes.add(null), onError: (Object _) {});
+
+  void _watchMe() {
+    for (final s in _mine) {
+      s.cancel();
+    }
+    _mine.clear();
+    if (_auth.currentUser != null) {
+      _mine.addAll([
+        _onChange(_doc('users', _user.uid).snapshots()),
+        _onChange(_doc('requests', _user.uid).snapshots()),
+        _onChange(_doc('blocks', _email).snapshots()),
+        _onChange(_doc('admins', _email).snapshots()),
+      ]);
+    }
+    _changes.add(null);
+  }
+
+  @override
+  bool get live => true;
+  @override
+  bool get signedIn => _auth.currentUser != null;
+  @override
+  Stream<void> get authChanges => _changes.stream;
+
+  Future<void>? _googleReady;
+
+  @override
+  Future<void> signIn() async {
+    await (_googleReady ??= GoogleSignIn.instance.initialize());
+    try {
+      final account = await GoogleSignIn.instance.authenticate();
+      await _auth.signInWithCredential(GoogleAuthProvider.credential(idToken: account.authentication.idToken));
+    } on GoogleSignInException catch (e) {
+      if (e.code != GoogleSignInExceptionCode.canceled) rethrow;
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    _stopRequests();
+    await _auth.signOut();
+    // So the next sign-in asks which account to use.
+    if (_googleReady != null) await GoogleSignIn.instance.signOut();
+  }
+
+  @override
+  Future<dynamic> call(String fn, [Map<String, dynamic> p = const {}]) async {
+    final uid = p['p_user_id'] as String?;
+    switch (fn) {
+      case 'check_update':
+        return _checkUpdate(p['p_version_code']);
+      case 'my_status':
+        return _status(p['p_device_id'], p['p_device_name']);
+      case 'register_name':
+        return _register(p);
+      case 'submit_otp':
+        return _submit(p['p_device_id'], p['p_device_name'], p['p_code']);
+      case 'admin_requests':
+        return _requests();
+      case 'admin_requests_stop':
+        return _stopRequests();
+      case 'admin_decide':
+        return _decide(uid!, p['p_device_id'], p['p_approve']);
+      case 'admin_users':
+        final admins = await _admins(), blocked = await _ids('blocks');
+        final all = await _db.collection('users').orderBy('full_name').get(_online);
+        return [
+          for (final d in all.docs)
+            if (!admins.contains(d['email']) && !blocked.contains(d['email']) && d['email'] != _ownerEmail)
+              {...d.data(), 'user_id': d.id, 'activated_at': _iso(d.data()['activated_at']), 'last_seen': _iso(d.data()['last_seen'])},
+        ];
+      case 'admin_delete_user':
+        await _refuseAdmin(uid!);
+        final b = _db.batch();
+        for (final c in _perUser) {
+          b.delete(_doc(c, uid));
+        }
+        return b.commit();
+      case 'admin_block_user':
+        return _block(uid!);
+      case 'admin_blocks':
+        final all = await _db.collection('blocks').orderBy('at', descending: true).get(_online);
+        return [for (final d in all.docs) {...d.data(), 'email': d.id}];
+      case 'admin_unblock':
+        final email = p['p_email'] as String;
+        final b = _db.batch()..delete(_doc('blocks', email));
+        for (final d in (await _get('blocks', email))?['devices'] as List? ?? const []) {
+          b.delete(_doc('blocked_devices', d));
+        }
+        return b.commit();
+      case 'admin_releases':
+        final all = await _db.collection('releases').orderBy('version_code', descending: true).get(_online);
+        return [for (final d in all.docs) d.data()];
+      case 'admin_publish':
+        final last = await _db.collection('releases').orderBy('version_code', descending: true).limit(1).get(_online);
+        if (last.docs.isNotEmpty && last.docs.first['version_code'] >= p['p_version_code']) throw Exception('old_version');
+        return _doc('releases', '${p['p_version_code']}').set({
+          'version_code': p['p_version_code'], 'version_name': p['p_version_name'], 'url': p['p_url'],
+          'sha256': p['p_sha256'], 'notes': p['p_notes'], 'mandatory': p['p_mandatory'],
+        });
+      case 'admin_set_mandatory':
+        return _doc('releases', '${p['p_version_code']}').update({'mandatory': p['p_mandatory']});
+      case 'admin_delete_release':
+        return _doc('releases', '${p['p_version_code']}').delete();
+      case 'admin_settings':
+        return {'otp_period': await _period(), 'owner_email': _ownerEmail, 'admins': (await _admins()).toList()..sort()};
+      case 'admin_set_period':
+        return _doc('settings', 'otp').set({'period': p['p_seconds']});
+      case 'owner_add_admin':
+        final email = (p['p_email'] as String).trim().toLowerCase();
+        if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) throw Exception('bad_email');
+        if (email == _email || (await _admins()).contains(email)) return null;
+        return _doc('admins', email).set({'added_at': _now});
+      case 'owner_remove_admin':
+        return _doc('admins', p['p_email']).delete();
+    }
+    throw ArgumentError(fn);
+  }
+
+  // ---------- student ----------
+
+  Future<_Doc?> _checkUpdate(int current) async {
+    final newer = await _db.collection('releases').where('version_code', isGreaterThan: current)
+        .orderBy('version_code', descending: true).get(_online);
+    if (newer.docs.isEmpty) return null;
+    // A required release still counts when a later one is optional.
+    return {...newer.docs.first.data(), 'mandatory': newer.docs.any((d) => d['mandatory'] == true)};
+  }
+
+  Future<bool> _isOwner() async {
+    if (_ownerUid == _user.uid) return true;
+    try {
+      await _doc('owner', 'probe').get(_online);
+      _ownerUid = _user.uid;
+      return true;
+    } catch (e) {
+      if (_denied(e)) return false;
+      rethrow;
+    }
+  }
+
+  String? get _ownerEmail => _ownerUid == _auth.currentUser?.uid ? _email : null;
+
+  Future<int> _session() async => (await _user.getIdTokenResult()).authTime!.millisecondsSinceEpoch ~/ 1000;
+
+  Future<_Doc> _status(String device, String deviceName) async {
+    final uid = _user.uid, email = _email;
+    final found = await Future.wait([
+      _get('admins', email), _get('blocks', email), _get('blocked_devices', device), _get('users', uid),
+    ]);
+    final owner = found[0] == null && await _isOwner();
+    if (found[0] != null || owner) return {'state': 'admin', 'is_owner': owner, 'email': email};
+    if (found[1] != null || found[2] != null) return {'state': 'blocked'};
+    final user = found[3];
+    if (user == null) return {'state': 'need_name', 'email': email};
+
+    final session = await _session(), bound = user['session'] as int?;
+    final active = {'state': 'active', 'full_name': user['full_name'], 'email': email};
+    if (bound == session) {
+      final seen = user['last_seen'] as Timestamp?;
+      if (seen == null || DateTime.now().difference(seen.toDate()).inHours >= 12) {
+        unawaited(_doc('users', uid).update({'last_seen': _now}).catchError((Object _) {}));
+      }
+      return active;
+    }
+    if (bound != null) {
+      // Another phone was approved after this one signed in.
+      if (bound > session) return {'state': 'signed_out'};
+      try {
+        await (_db.batch()
+              ..set(_doc('devices', uid), {'device_id': device, 'session': session})
+              ..update(_doc('users', uid), {'session': session, 'last_seen': _now}))
+            .commit();
+        return active; // same phone, new sign-in
+      } catch (e) {
+        if (!_denied(e)) rethrow;
+      }
+    }
+    var request = await _get('requests', uid);
+    if (request == null || request['device_id'] != device) {
+      request = {
+        'email': email, 'full_name': user['full_name'], 'phone': user['phone'], 'device_id': device,
+        'device_name': deviceName.length > 80 ? deviceName.substring(0, 80) : deviceName,
+        'new_device': bound != null, 'status': 'pending', 'created_at': _now,
+      };
+      await _doc('requests', uid).set(request);
+      unawaited(_tellAdmins(request));
+    }
+    return {
+      'state': 'otp', 'request': request['status'], 'full_name': user['full_name'],
+      'email': email, 'new_device': bound != null,
+    };
+  }
+
+  Future<void> _tellAdmins(_Doc r) async {
+    if (notifyUrl.isEmpty) return;
+    try {
+      await http.post(Uri.parse(notifyUrl), body: jsonEncode({
+        'token': await _user.getIdToken(), 'name': r['full_name'], 'phone': r['phone'],
+        'device': r['device_name'], 'newPhone': r['new_device'],
+      })).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // The request is already saved; the admin sees it in the app either way.
+    }
+  }
+
+  Future<_Doc> _register(Map<String, dynamic> p) async {
+    final name = (p['p_full_name'] as String).trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!RegExp(r'^[^\s0-9]+( [^\s0-9]+){2,}$').hasMatch(name)) throw Exception('bad_name');
+    final phone = (p['p_phone'] as String).replaceAll(RegExp('[^0-9+]'), '');
+    if (phone.isNotEmpty && !RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone)) throw Exception('bad_phone');
+    if (await _get('users', _user.uid) == null) {
+      await _doc('users', _user.uid).set({
+        'email': _email, 'full_name': name, 'phone': phone.isEmpty ? null : phone, 'created_at': _now,
+      });
+    }
+    return _status(p['p_device_id'], p['p_device_name']);
+  }
+
+  Future<_Doc> _submit(String device, String deviceName, String code) async {
+    final uid = _user.uid;
+    final request = await _get('requests', uid);
+    if (request == null || request['device_id'] != device || request['status'] == 'rejected') return {'result': 'refresh'};
+    if (request['status'] != 'approved') return {'result': 'not_approved'};
+
+    // The rules only accept a guess that was counted first.
+    final used = (await _get('attempts', uid))?['n'] as int? ?? 0;
+    final n = used >= 5 ? 1 : used + 1;
+    final attempt = _doc('attempts', uid);
+    try {
+      await attempt.set({'guess': code, 'n': n, 'at': _now});
+    } catch (e) {
+      if (_denied(e)) return {'result': 'locked', 'seconds': 120};
+      rethrow;
+    }
+    final session = await _session();
+    try {
+      await (_db.batch()
+            ..set(_doc('devices', uid), {'device_id': device, 'session': session})
+            ..update(_doc('users', uid), {
+              'session': session, 'device_name': request['device_name'], 'activated_at': _now, 'last_seen': _now,
+            })
+            ..delete(_doc('requests', uid))
+            ..delete(_doc('codes', uid))
+            ..delete(attempt))
+          .commit();
+      return {'result': 'ok'};
+    } catch (e) {
+      if (!_denied(e)) rethrow;
+    }
+    try {
+      await attempt.set({'guess': code, 'n': n - 1, 'at': _now});
+      return {'result': 'expired'}; // it was a real code, only late
+    } catch (e) {
+      if (!_denied(e)) rethrow;
+    }
+    return n >= 5 ? {'result': 'locked', 'seconds': 120} : {'result': 'wrong', 'left': 5 - n};
+  }
+
+  // ---------- admin ----------
+
+  static String? _iso(dynamic t) => t is Timestamp ? t.toDate().toIso8601String() : null;
+
+  Future<Set<String>> _ids(String col) async => {for (final d in (await _db.collection(col).get(_online)).docs) d.id};
+  Future<Set<String>> _admins() => _ids('admins');
+  Future<int> _period() async => (await _get('settings', 'otp'))?['period'] as int? ?? 30;
+
+  Future<String> _refuseAdmin(String uid) async {
+    final email = (await _get('users', uid))?['email'] as String?;
+    if (email == null) throw Exception('not_found');
+    if (email == _ownerEmail || (await _admins()).contains(email)) throw Exception('is_admin');
+    return email;
+  }
+
+  Future<void> _block(String uid) async {
+    final email = await _refuseAdmin(uid);
+    final got = await Future.wait([_get('users', uid), _get('devices', uid), _get('requests', uid)]);
+    final devices = {got[1]?['device_id'], got[2]?['device_id']}.whereType<String>().toList();
+    final b = _db.batch()
+      ..set(_doc('blocks', email), {
+        'full_name': got[0]?['full_name'], 'phone': got[0]?['phone'], 'devices': devices, 'at': _now,
+      })
+      ..delete(_doc('requests', uid))
+      ..delete(_doc('codes', uid));
+    for (final d in devices) {
+      b.set(_doc('blocked_devices', d), {'email': email});
+    }
+    await b.commit();
+  }
+
+  // Requests and codes stay on live listeners while the tab is open, so refreshing costs nothing.
+  final _tab = <StreamSubscription<void>>[];
+  Completer<void>? _tabReady;
+  Map<String, _Doc> _reqs = {}, _codes = {};
+  final _issuedAt = <String, DateTime>{};
+  int _otpPeriod = 30;
+
+  void _stopRequests() {
+    for (final s in _tab) {
+      s.cancel();
+    }
+    _tab.clear();
+    _tabReady = null;
+    _reqs = {};
+    _codes = {};
+    _issuedAt.clear();
+  }
+
+  Future<void> _startRequests() {
+    final ready = _tabReady = Completer<void>();
+    var waiting = 3;
+    void got() {
+      if (--waiting == 0 && !ready.isCompleted) ready.complete();
+    }
+
+    void fail(Object e) {
+      if (!ready.isCompleted) ready.completeError(e);
+      if (identical(_tabReady, ready)) _stopRequests(); // the next refresh starts again
+    }
+
+    var first = true;
+    _tab.addAll([
+      _db.collection('requests').snapshots().listen((s) {
+        _reqs = {for (final d in s.docs) d.id: d.data()};
+        got();
+      }, onError: fail),
+      _db.collection('codes').snapshots().listen((s) {
+        for (final d in s.docs) {
+          final t = (d.data()['issued_at'] as Timestamp?)?.toDate();
+          if (t == null || _codes[d.id]?['code'] == d['code']) continue;
+          // A code seen arriving is new; one already there is judged by its own time.
+          _issuedAt[d.id] = first ? t : DateTime.now();
+        }
+        _codes = {for (final d in s.docs) d.id: d.data()};
+        first = false;
+        got();
+      }, onError: fail),
+      _doc('settings', 'otp').snapshots().listen((s) {
+        _otpPeriod = s.data()?['period'] as int? ?? 30;
+        got();
+      }, onError: fail),
+    ]);
+    return ready.future;
+  }
+
+  int _msLeft(String uid) {
+    final code = _codes[uid], at = _issuedAt[uid];
+    if (code == null || at == null || code['device_id'] != _reqs[uid]?['device_id']) return 0;
+    final total = (code['period'] as int) * 1000, age = DateTime.now().difference(at).inMilliseconds;
+    return age < 0 ? 0 : max(0, total - age);
+  }
+
+  _Doc _newCode(String device, _Doc? old) => {
+    'code': _random.nextInt(1000000).toString().padLeft(6, '0'),
+    'prev': old == null ? <String>[] : [old['code'], ...(old['prev'] as List)].take(5).toList(),
+    'device_id': device, 'period': _otpPeriod, 'issued_at': _now,
+  };
+
+  /// Replaces an expired code, unless another admin's phone has just done it.
+  Future<void> _rotate(String uid) async {
+    final seen = _codes[uid]?['code'], device = _reqs[uid]!['device_id'] as String;
+    final fresh = await _db.runTransaction<_Doc?>((t) async {
+      final request = await t.get(_doc('requests', uid)), code = await t.get(_doc('codes', uid));
+      if (request.data()?['status'] != 'approved' || request.data()?['device_id'] != device) return null;
+      if (code.data()?['code'] != seen) return null;
+      final next = _newCode(device, code.data()?['device_id'] == device ? code.data() : null);
+      t.set(_doc('codes', uid), next);
+      return next;
+    });
+    if (fresh != null && _reqs.containsKey(uid)) {
+      _codes[uid] = fresh;
+      _issuedAt[uid] = DateTime.now();
+    }
+  }
+
+  Future<_Doc> _requests() async {
+    await (_tabReady?.future ?? _startRequests());
+    await Future.wait([
+      for (final r in _reqs.entries)
+        if (r.value['status'] == 'approved' && _msLeft(r.key) == 0) _rotate(r.key),
+    ]);
+    final items = [
+      for (final r in _reqs.entries)
+        {
+          ...r.value, 'user_id': r.key,
+          'code': r.value['status'] == 'approved' ? (_codes[r.key]?['code']) : null,
+          'ms_left': r.value['status'] == 'approved' ? _msLeft(r.key) : null,
+        },
+    ];
+    int at(_Doc r) => (r['created_at'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+    items.sort((a, b) => at(b).compareTo(at(a)));
+    return {'period': _otpPeriod, 'items': items};
+  }
+
+  Future<bool> _decide(String uid, String device, bool approve) => _db.runTransaction((t) async {
+    final ref = _doc('requests', uid), code = _doc('codes', uid);
+    // The student may have switched phones since the admin looked.
+    if ((await t.get(ref)).data()?['device_id'] != device) return false;
+    t.update(ref, {'status': approve ? 'approved' : 'rejected'});
+    approve ? t.set(code, _newCode(device, null)) : t.delete(code);
+    return true;
+  });
+}

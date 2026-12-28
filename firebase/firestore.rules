@@ -1,0 +1,171 @@
+rules_version = '2';
+// The Joker. These rules ARE the server: every limit is enforced here, not in the app.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // CHANGE THIS to the main admin's Gmail, in small letters.
+    function ownerEmail() { return 'OWNER_EMAIL@gmail.com'; }
+
+    function path(col, id) { return /databases/$(db)/documents/$(col)/$(id); }
+    function google() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    function email() { return request.auth.token.email.lower(); }
+    function me(uid) { return google() && request.auth.uid == uid; }
+    // Changes on every sign-in and cannot be forged, so it identifies one signed-in phone.
+    function session() { return request.auth.token.auth_time; }
+    function isOwner() { return google() && email() == ownerEmail(); }
+    function isAdmin() { return isOwner() || (google() && exists(path('admins', email()))); }
+    function protectedEmail(e) { return e == ownerEmail() || exists(path('admins', e)); }
+    function blocked(device) {
+      return exists(path('blocks', email())) || exists(path('blocked_devices', device));
+    }
+    function device() { return get(path('devices', request.auth.uid)).data; }
+
+    // Course content uses this.
+    function hasAccess() {
+      return google() && device().session == session() && !blocked(device().device_id);
+    }
+
+    match /content/{doc=**} {
+      allow read: if hasAccess() || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Readable only by the owner: how the app learns who the owner is.
+    match /owner/{doc} { allow get: if isOwner(); }
+
+    match /admins/{e} {
+      allow get: if google() && email() == e;
+      allow list: if isAdmin();
+      allow create: if isOwner() && e == e.lower() && e.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$') && e != ownerEmail();
+      allow delete: if isOwner();
+    }
+
+    match /settings/otp {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && request.resource.data.period is int
+        && request.resource.data.period >= 30 && request.resource.data.period <= 600;
+    }
+
+    match /releases/{v} {
+      allow read: if true;  // checked before sign-in
+      allow create: if isAdmin() && request.resource.data.version_code is int
+        && v == string(request.resource.data.version_code)
+        && request.resource.data.url.matches('^https://.+')
+        && request.resource.data.sha256.matches('^[0-9a-f]{64}$')
+        && request.resource.data.mandatory is bool;
+      allow update: if isAdmin() && request.resource.data.mandatory is bool
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mandatory']);
+      allow delete: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if me(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if me(uid) && !exists(path('blocks', email()))
+        && request.resource.data.keys().hasOnly(['email', 'full_name', 'phone', 'created_at'])
+        && request.resource.data.email == email()
+        && request.resource.data.full_name.size() <= 100
+        && request.resource.data.full_name.matches('^[^\\s0-9]+( [^\\s0-9]+){2,}$')
+        && (request.resource.data.phone == null || request.resource.data.phone.matches('^[+]?[0-9]{8,15}$'))
+        && request.resource.data.created_at == request.time;
+      // Only together with (or after) a phone binding accepted below.
+      allow update: if me(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['session', 'device_name', 'activated_at', 'last_seen'])
+        && request.resource.data.session == session()
+        && getAfter(path('devices', uid)).data.session == session()
+        && request.resource.data.device_name is string && request.resource.data.device_name.size() <= 80
+        && request.resource.data.last_seen == request.time
+        && (request.resource.data.activated_at == request.time
+            || request.resource.data.activated_at == resource.data.get('activated_at', null));
+      allow delete: if isAdmin() && !protectedEmail(resource.data.email);
+    }
+
+    // The one phone each student may use. Students cannot read it, so they cannot copy the ID.
+    match /devices/{uid} {
+      allow get: if isAdmin();
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['device_id', 'session'])
+        && request.resource.data.device_id is string
+        && request.resource.data.session == session()
+        && !blocked(request.resource.data.device_id)
+        && exists(path('users', uid))
+        && ((resource != null && resource.data.device_id == request.resource.data.device_id)
+            || codeAccepted(uid, request.resource.data.device_id));
+      allow delete: if isAdmin();
+    }
+    function codeAccepted(uid, dev) {
+      let r = get(path('requests', uid)).data;
+      let c = get(path('codes', uid)).data;
+      let a = get(path('attempts', uid)).data;  // get(), not getAfter(): the guess was already counted
+      return r.status == 'approved' && r.device_id == dev && c.device_id == dev
+        && a.guess == c.code
+        && request.time < c.issued_at + duration.value(c.period, 's');
+    }
+
+    match /requests/{uid} {
+      allow get: if me(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if me(uid) && validRequest(uid);
+      // A student can only replace a request with one from another phone.
+      allow update: if (me(uid) && validRequest(uid) && request.resource.data.device_id != resource.data.device_id)
+        || (isAdmin() && request.resource.data.status in ['approved', 'rejected']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+      allow delete: if isAdmin() || (me(uid) && getAfter(path('devices', uid)).data.session == session());
+    }
+    function validRequest(uid) {
+      let d = request.resource.data;
+      let u = get(path('users', uid)).data;
+      return d.keys().hasOnly(['email', 'full_name', 'phone', 'device_id', 'device_name', 'new_device', 'status', 'created_at'])
+        && d.status == 'pending' && d.email == email() && d.full_name == u.full_name && d.phone == u.phone
+        && d.device_id is string && d.device_id.size() >= 8 && d.device_id.size() <= 100
+        && d.device_name is string && d.device_name.size() <= 80
+        && d.new_device == ('session' in u) && d.created_at == request.time
+        && !blocked(d.device_id);
+    }
+
+    // Written by the admin's phone. Students can never read a code.
+    match /codes/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.code.matches('^[0-9]{6}$')
+        && request.resource.data.issued_at == request.time
+        && request.resource.data.period is int && request.resource.data.period <= 600;
+      allow delete: if isAdmin() || (me(uid) && getAfter(path('devices', uid)).data.session == session());
+    }
+
+    // Every guess is recorded and counted before it can be used: 5 wrong ones, then 2 minutes.
+    match /attempts/{uid} {
+      allow get: if me(uid);
+      allow create: if me(uid) && validAttempt() && request.resource.data.n == 1;
+      allow update: if me(uid) && validAttempt() && (
+        (resource.data.n < 5 && request.resource.data.n == resource.data.n + 1)
+        || (request.resource.data.n == 1 && request.time > resource.data.at + duration.value(2, 'm'))
+        // Being late with a real code is not guessing: that one is given back.
+        || (request.resource.data.n == resource.data.n - 1 && request.resource.data.n >= 0
+            && request.resource.data.guess == resource.data.guess
+            && (resource.data.guess == get(path('codes', uid)).data.code
+                || resource.data.guess in get(path('codes', uid)).data.prev)));
+      allow delete: if isAdmin() || (me(uid) && getAfter(path('devices', uid)).data.session == session());
+    }
+    function validAttempt() {
+      return request.resource.data.keys().hasOnly(['guess', 'n', 'at'])
+        && request.resource.data.guess.matches('^[0-9]{6}$')
+        && request.resource.data.n is int && request.resource.data.at == request.time;
+    }
+
+    match /blocks/{e} {
+      allow get: if (google() && email() == e) || isAdmin();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() && !protectedEmail(e);
+    }
+    match /blocked_devices/{d} {
+      allow get: if google();
+      allow write: if isAdmin();
+    }
+  }
+}

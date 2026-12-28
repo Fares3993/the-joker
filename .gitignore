@@ -1,0 +1,7 @@
+*.jks
+key.properties
+__pycache__/
+node_modules/
+*-debug.log
+app/test/shots/
+google-services.json
