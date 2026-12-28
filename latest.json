@@ -1,7 +1,7 @@
 {
- "version_code": 10,
- "version_name": "1.0.9",
- "notes": "Your levels are now easier to browse.",
- "sha256": "5c2f74cf3aab5f1890020120f3c5dadd978b4690a631d9dba8bd5ff2396e99e6",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.9.apk"
+ "version_code": 12,
+ "version_name": "1.0.11",
+ "notes": "Your progress record is here: see your grades in every level and open the next one with your points.",
+ "sha256": "bc679244098ea83f221be18b2cc47004abb29ae3cf28f1310f9ae9694e5d6b9d",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.0.11.apk"
 }
