@@ -10,6 +10,7 @@ import 'package:the_joker/backend.dart';
 import 'package:the_joker/builds.dart';
 import 'package:the_joker/celebrate.dart';
 import 'package:the_joker/course.dart';
+import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
 import 'package:the_joker/student.dart';
@@ -150,10 +151,11 @@ void main() {
     expect(find.byType(LevelScreen), findsNothing, reason: 'closing a level closes its open page');
     await t.tap(find.text('Roots'));
     await settle(t);
-    expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
+    expect(find.text('No lectures yet. Your teacher adds them.'), findsOneWidget);
     await shot(t, '12-level');
     await t.tap(find.byType(BackButton));
     await settle(t);
+    b.course = withLectures(defaultCourse(), 1, 2);
     b.screenshots = true;
     await t.pump(const Duration(seconds: 50));
     await settle(t);
@@ -164,6 +166,9 @@ void main() {
     expect(screenshots, [true, false]);
     await t.tap(find.text('Roots'));
     await settle(t);
+    await t.tap(find.text('Lecture 2'));
+    await settle(t);
+    await shot(t, '26-lesson');
     await t.tap(find.text('Reading'));
     await settle(t);
     b.state = 'blocked';
@@ -462,7 +467,7 @@ void main() {
       await settle(t);
       expect(find.textContaining('to open Steps').hitTestable(), findsOneWidget);
       await shot(t, '21-level-goal');
-      await t.tap(find.text('Performance'));
+      await t.tap(find.text('See all grades'));
       await settle(t);
     }
 
@@ -598,7 +603,7 @@ void main() {
     await start(t, b, size: const Size(320, 568));
     await t.tap(find.text('Roots'));
     await settle(t);
-    await t.tap(find.text('Performance'));
+    await t.tap(find.text('See all grades'));
     await settle(t);
     await t.tap(find.text('Lecture 1'));
     await settle(t);

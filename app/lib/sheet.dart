@@ -26,20 +26,20 @@ class SheetScreen extends StatefulWidget {
   State<SheetScreen> createState() => _SheetScreenState();
 }
 
-/// What the list and one lecture share: loading the record and keeping it fresh.
-abstract class _Record<T extends StatefulWidget> extends State<T> {
+/// What the level page, the list and one lecture share: loading the record and keeping it fresh.
+abstract class RecordState<T extends StatefulWidget> extends State<T> {
   SheetScreen get sheet;
   Backend get api => sheet.api;
-  Map<String, dynamic>? _data;
-  String? _error;
+  Map<String, dynamic>? data;
+  String? error;
   bool _busy = false;
   late final StreamSubscription<void> _sub;
 
   @override
   void initState() {
     super.initState();
-    _sub = api.authChanges.listen((_) => _load(), onError: (Object _) {});
-    _load();
+    _sub = api.authChanges.listen((_) => load(), onError: (Object _) {});
+    load();
   }
 
   @override
@@ -48,24 +48,35 @@ abstract class _Record<T extends StatefulWidget> extends State<T> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Map lecture(int n) => data!['lectures']['$n'] as Map? ?? const {};
+  Map gradesIn(int n) => lecture(n)['grades'] as Map? ?? const {};
+  bool isEmpty(int n) => gradesIn(n).isEmpty && (lecture(n)['notes'] as Map? ?? const {}).isEmpty && !(data!['changes'] as Map).containsKey('$n');
+
+  /// The lectures an admin added, and any that already have something in them.
+  int get count => [
+    data!['count'] as int? ?? 0,
+    for (final k in [...(data!['lectures'] as Map).keys, ...(data!['changes'] as Map).keys])
+      if (!isEmpty(int.parse('$k'))) int.parse('$k'),
+  ].reduce(max);
+
+  Future<void> load() async {
     try {
       final d = Map<String, dynamic>.from(await api.call('sheet', {'p_user_id': sheet.userId, 'p_level': sheet.level.id}));
-      if (mounted) setState(() { _data = d; _error = null; });
+      if (mounted) setState(() { data = d; error = null; });
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => error = errorText(e));
     }
   }
 
   /// Runs [action]; true if it went through.
   Future<bool> _do(Future<void> Function() action) async {
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; error = null; });
     try {
       await action();
-      await _load();
+      await load();
       return true;
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => error = errorText(e));
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -73,44 +84,33 @@ abstract class _Record<T extends StatefulWidget> extends State<T> {
   }
 
   Widget _page(String name, List<Widget> Function() children, Widget? Function() bottom) {
-    final bar = _data == null ? null : bottom();
+    final bar = data == null ? null : bottom();
     return Scaffold(
       appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text(name, style: title(22)))),
-      body: _data == null
+      body: data == null
           ? Center(
-              child: _error == null
+              child: error == null
                   ? const CircularProgressIndicator()
                   : Padding(
                       padding: const EdgeInsets.all(28),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_error!, textAlign: TextAlign.center),
-                        TextButton(onPressed: _load, child: const Text('Try again')),
+                        Text(error!, textAlign: TextAlign.center),
+                        TextButton(onPressed: load, child: const Text('Try again')),
                       ]),
                     ),
             )
           : Column(children: [
               Expanded(child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 20 + (bar == null ? MediaQuery.paddingOf(context).bottom : 0)), children: children())),
-              if (_error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
+              if (error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
               if (bar != null) SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 14), child: SizedBox(width: double.infinity, child: bar))),
             ]),
     );
   }
 }
 
-class _SheetScreenState extends _Record<SheetScreen> {
+class _SheetScreenState extends RecordState<SheetScreen> {
   @override
   SheetScreen get sheet => widget;
-
-  Map _lecture(int n) => _data!['lectures']['$n'] as Map? ?? const {};
-  Map _grades(int n) => _lecture(n)['grades'] as Map? ?? const {};
-  bool _empty(int n) => _grades(n).isEmpty && (_lecture(n)['notes'] as Map? ?? const {}).isEmpty && !(_data!['changes'] as Map).containsKey('$n');
-
-  /// The lectures an admin added, and any that already have something in them.
-  int get _count => [
-    _data!['count'] as int? ?? 0,
-    for (final k in [...(_data!['lectures'] as Map).keys, ...(_data!['changes'] as Map).keys])
-      if (!_empty(int.parse('$k'))) int.parse('$k'),
-  ].reduce(max);
 
   Future<void> _setCount(int n) => _do(() => api.call('admin_set_lectures', {'p_level': widget.level.id, 'p_count': n}));
 
@@ -123,19 +123,19 @@ class _SheetScreenState extends _Record<SheetScreen> {
   Widget build(BuildContext context) => _page('Progress record', () => [
     _head(),
     const SizedBox(height: 18),
-    if (_count == 0)
+    if (count == 0)
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 34),
         child: Text(widget.admin ? 'No lectures yet. Add the first one.' : 'No lectures yet. Your teacher adds them.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: soft)),
       ),
-    for (var n = 1; n <= _count; n++) Padding(padding: const EdgeInsets.only(bottom: 12), child: _card(n)),
+    for (var n = 1; n <= count; n++) Padding(padding: const EdgeInsets.only(bottom: 12), child: _card(n)),
     const SizedBox(height: 6),
     _total(),
-  ], () => !widget.admin || _count >= 99
+  ], () => !widget.admin || count >= 99
       ? null
       : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FilledButton.icon(
-            onPressed: _busy ? null : () => _setCount(_count + 1),
+            onPressed: _busy ? null : () => _setCount(count + 1),
             icon: const Icon(Icons.add, color: ink), label: const Text('Add lecture'),
           ),
           const SizedBox(height: 8),
@@ -160,14 +160,14 @@ class _SheetScreenState extends _Record<SheetScreen> {
   );
 
   Widget _card(int n) {
-    final grades = _grades(n), waiting = _data!['changes']['$n']?['status'] == 'pending';
+    final grades = gradesIn(n), waiting = data!['changes']['$n']?['status'] == 'pending';
     return Material(
       color: card, clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: waiting ? gold : cardLine)),
       child: InkWell(
         onTap: () async {
           await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => LectureScreen(widget, n)));
-          if (mounted) await _load();
+          if (mounted) await load();
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
@@ -197,10 +197,10 @@ class _SheetScreenState extends _Record<SheetScreen> {
             const SizedBox(width: 10),
             if (grades.isNotEmpty)
               Column(children: [
-                Text(gradeText(pointsIn({'$n': _lecture(n)})), style: title(25, gold)),
+                Text(gradeText(pointsIn({'$n': lecture(n)})), style: title(25, gold)),
                 const Text('points', style: TextStyle(fontSize: 13, color: soft)),
               ])
-            else if (widget.admin && n == _count && _empty(n))
+            else if (widget.admin && n == count && isEmpty(n))
               IconButton(tooltip: 'Remove lecture $n', icon: const Icon(Icons.delete_outline, color: warn), onPressed: _busy ? null : () => _remove(n)),
             const Icon(Icons.chevron_right, color: soft),
           ]),
@@ -210,7 +210,7 @@ class _SheetScreenState extends _Record<SheetScreen> {
   }
 
   Widget _total() {
-    final points = pointsIn(_data!['lectures'] as Map);
+    final points = pointsIn(data!['lectures'] as Map);
     return _Box(
       line: gold,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -233,7 +233,7 @@ class LectureScreen extends StatefulWidget {
   State<LectureScreen> createState() => _LectureScreenState();
 }
 
-class _LectureScreenState extends _Record<LectureScreen> {
+class _LectureScreenState extends RecordState<LectureScreen> {
   @override
   SheetScreen get sheet => widget.sheet;
   bool _editing = false;
@@ -242,10 +242,10 @@ class _LectureScreenState extends _Record<LectureScreen> {
 
   int get _lecture => widget.lecture;
   Map<String, dynamic> get _where => {'p_user_id': sheet.userId, 'p_level': sheet.level.id, 'p_lecture': _lecture};
-  Map get _saved => _data!['lectures']['$_lecture'] as Map? ?? const {};
+  Map get _saved => data!['lectures']['$_lecture'] as Map? ?? const {};
   Map get _savedGrades => _saved['grades'] as Map? ?? const {};
   Map get _savedNotes => _saved['notes'] as Map? ?? const {};
-  Map? get _change => _data!['changes']['$_lecture'] as Map?;
+  Map? get _change => data!['changes']['$_lecture'] as Map?;
   bool get _pending => _change?['status'] == 'pending';
 
   @override
@@ -263,7 +263,7 @@ class _LectureScreenState extends _Record<LectureScreen> {
       _grades[a.key]!.text = g == null ? '' : gradeText(g);
       _notes[a.key]!.text = _savedNotes[a.key] ?? '';
     }
-    setState(() { _editing = true; _error = null; });
+    setState(() { _editing = true; error = null; });
   }
 
   Future<void> _run(String fn, Map<String, dynamic> p, String done) async {
@@ -279,7 +279,7 @@ class _LectureScreenState extends _Record<LectureScreen> {
       final t = latinDigits(_grades[a.key]!.text.trim()).replaceAll(RegExp('[,\u066B]'), '.');
       final g = num.tryParse(t);
       if (t.isNotEmpty && (g == null || !g.isFinite || g < 0 || g > (a.max ?? 1000))) {
-        return setState(() => _error = '${a.name} must be a number from 0 to ${a.max ?? 1000}.');
+        return setState(() => error = '${a.name} must be a number from 0 to ${a.max ?? 1000}.');
       }
       if (g != _savedGrades[a.key]) grades[a.key] = g;
       final n = _notes[a.key]!.text.trim();
@@ -409,7 +409,7 @@ class _LectureScreenState extends _Record<LectureScreen> {
     if (sheet.closed && !sheet.admin) return null;
     if (!_editing) return FilledButton(onPressed: _busy ? null : _edit, child: Text(sheet.admin ? 'Edit grades and notes' : 'Edit grades'));
     return Row(children: [
-      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => setState(() { _editing = false; _error = null; }), child: const Text('Cancel'))),
+      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => setState(() { _editing = false; error = null; }), child: const Text('Cancel'))),
       const SizedBox(width: 10),
       Expanded(flex: 2, child: FilledButton(onPressed: _busy ? null : _save, child: Text(sheet.admin ? 'Save' : 'Send for approval'))),
     ]);
