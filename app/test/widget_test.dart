@@ -118,6 +118,14 @@ void main() {
     expect(screenshots, isEmpty, reason: 'students never get them');
     expect(t.getBottomLeft(find.text('Grammar')).dy, lessThan(844));
     await shot(t, '4-home');
+    b.screenshots = true;
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(screenshots, [true], reason: 'an admin allowed it');
+    b.screenshots = false;
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(screenshots, [true, false]);
     await t.tap(find.text('Reading'));
     await settle(t);
     b.state = 'blocked';
@@ -145,6 +153,9 @@ void main() {
     await t.tap(find.text('Ahmed Samir Ali'));
     await settle(t);
     expect(find.text('ahmed.demo@gmail.com'), findsOneWidget);
+    await t.tap(find.byType(Switch));
+    await settle(t);
+    expect(b.users.first['screenshots'], true);
     await shot(t, '6-admin-students');
     await t.tap(find.text('Delete account'));
     await settle(t);

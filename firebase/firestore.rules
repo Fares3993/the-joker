@@ -84,6 +84,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['student_no'])
         && request.resource.data.student_no is int
         && request.resource.data.student_no == getAfter(path('settings', 'ids')).data.last;
+      // Screenshots are off for students unless an admin turns them on for one.
+      allow update: if isAdmin() && request.resource.data.screenshots is bool
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['screenshots']);
       // Only together with (or after) a phone binding accepted below.
       allow update: if me(uid)
         && request.resource.data.diff(resource.data).affectedKeys()

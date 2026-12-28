@@ -68,7 +68,7 @@ class Device {
     }
   }
 
-  /// Screenshots start blocked natively; only an admin's phone turns them on.
+  /// Screenshots start blocked natively; only admins, and students they allow, get them.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 
   Map<String, dynamic> get params => {'p_device_id': id, 'p_device_name': name};

@@ -384,7 +384,11 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
             u['activated_at'] == null ? 'Has not entered a code yet' : 'Joined ${_date(u['activated_at'])}, last seen ${_date(u['last_seen'])}',
             style: const TextStyle(fontSize: 14),
           ),
-          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero, title: const Text('Allow screenshots'), value: u['screenshots'] == true,
+            onChanged: working ? null : (on) => act(() => api.call('admin_set_screenshots', {'p_user_id': u['user_id'], 'p_allow': on})),
+          ),
+          const SizedBox(height: 4),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(
               onPressed: () async {

@@ -28,7 +28,7 @@ import java.security.MessageDigest
 class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots, screen recording and the recent-apps preview.
-        // Lifted only after the server says this account is an admin.
+        // Lifted only after the server says this account is an admin or is allowed them.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
     }

@@ -17,6 +17,7 @@ class FakeBackend implements Backend {
   String googleAccount = 'student';
   String state = 'need_name', request = 'pending', name = '';
   int period = 30;
+  bool screenshots = false;
   Map<String, dynamic>? update;
   DateTime _approvedAt = DateTime.now();
   final _codes = <int, String>{};
@@ -79,7 +80,7 @@ class FakeBackend implements Backend {
         return update;
       case 'my_status':
         if (role == 'admin') return {'state': 'admin', 'is_owner': true, 'email': 'admin.demo@gmail.com'};
-        return {'state': state, 'student_no': 1000, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
+        return {'state': state, 'student_no': 1000, 'screenshots': screenshots, 'request': request, 'full_name': name, 'email': 'you.demo@gmail.com', 'new_device': false};
       case 'register_name':
         name = p['p_full_name'];
         state = 'otp';
@@ -109,6 +110,8 @@ class FakeBackend implements Backend {
       case 'admin_delete_user':
         users.removeWhere((x) => x['user_id'] == p['p_user_id']);
         requests.removeWhere((x) => x['user_id'] == p['p_user_id']);
+      case 'admin_set_screenshots':
+        find(users)['screenshots'] = p['p_allow'];
       case 'admin_block_user':
         blocks.add({...[...users, ...requests].firstWhere((x) => x['user_id'] == p['p_user_id'])});
         await call('admin_delete_user', p);

@@ -205,3 +205,12 @@ test('student numbers: 1000, 1001, …, once each, by admins only', async () => 
   await no(updateDoc(doc(owner(), 'users/b'), { full_name: 'X Y Z' }));
   await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() })); // still works with a number
 });
+test('only an admin can allow a student screenshots', async () => {
+  await join();
+  await no(updateDoc(doc(ali(), 'users/ali'), { screenshots: true }));
+  await no(updateDoc(doc(ali(), 'users/ali'), { screenshots: true, session: 100, last_seen: now() }));
+  await no(updateDoc(doc(owner(), 'users/ali'), { screenshots: 'yes' }));
+  await yes(updateDoc(doc(owner(), 'users/ali'), { screenshots: true }));
+  await yes(updateDoc(doc(ali(), 'users/ali'), { session: 100, last_seen: now() }));
+  await yes(updateDoc(doc(owner(), 'users/ali'), { screenshots: false }));
+});
