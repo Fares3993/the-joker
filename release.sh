@@ -15,7 +15,7 @@ apk=app/build/app/outputs/flutter-apk/app-release.apk
 [[ $("$tools/aapt2" dump badging "$apk") == *"name='com.theJocker' versionCode='$code' versionName='$name'"* ]] || { echo "stale build"; exit 1; }
 
 out=$(mktemp -d)
-git fetch -q origin apk 2>/dev/null && git worktree add -q -B apk "$out" origin/apk || git worktree add -q --orphan -b apk "$out"
+git fetch -q origin +refs/heads/apk:refs/remotes/origin/apk 2>/dev/null && git worktree add -q -B apk "$out" origin/apk || git worktree add -q --orphan -b apk "$out"
 trap 'git worktree remove --force "$out"' EXIT
 file="The-Joker-$name.apk"
 [ ! -e "$out/$file" ] || { echo "$name is already released; raise the version"; exit 1; }
