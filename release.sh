@@ -11,8 +11,8 @@ tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 (cd app && flutter build apk --release --target-platform android-arm,android-arm64)
 apk=app/build/app/outputs/flutter-apk/app-release.apk
 # A wrong key or number would produce an update that no phone accepts.
-"$tools/apksigner" verify --print-certs "$apk" | grep -q "$signer" || { echo "wrong signing key"; exit 1; }
-"$tools/aapt2" dump badging "$apk" | grep -q "name='com.theJocker' versionCode='$code' versionName='$name'" || { echo "stale build"; exit 1; }
+[[ $("$tools/apksigner" verify --print-certs "$apk") == *"$signer"* ]] || { echo "wrong signing key"; exit 1; }
+[[ $("$tools/aapt2" dump badging "$apk") == *"name='com.theJocker' versionCode='$code' versionName='$name'"* ]] || { echo "stale build"; exit 1; }
 
 out=$(mktemp -d)
 git fetch -q origin apk 2>/dev/null && git worktree add -q -B apk "$out" origin/apk || git worktree add -q --orphan -b apk "$out"
