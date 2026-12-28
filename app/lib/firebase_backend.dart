@@ -207,7 +207,13 @@ class FirebaseBackend implements Backend {
       _get('admins', email), _get('blocks', email), _get('blocked_devices', device), _get('users', uid),
     ]);
     final owner = found[0] == null && await _isOwner();
-    if (found[0] != null || owner) return {'state': 'admin', 'is_owner': owner, 'email': email};
+    if (found[0] != null || owner) {
+      // Left over if they asked for a code before becoming an admin.
+      if (await _get('requests', uid) != null) {
+        await (_db.batch()..delete(_doc('requests', uid))..delete(_doc('codes', uid))).commit();
+      }
+      return {'state': 'admin', 'is_owner': owner, 'email': email};
+    }
     if (found[1] != null || found[2] != null) return {'state': 'blocked'};
     final user = found[3];
     if (user == null) return {'state': 'need_name', 'email': email};
