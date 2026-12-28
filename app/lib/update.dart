@@ -104,8 +104,11 @@ class UpdateScreen extends StatelessWidget {
 }
 
 class UpdateBanner extends StatelessWidget {
-  const UpdateBanner({super.key, required this.update});
+  const UpdateBanner({super.key, required this.update, this.top = false});
   final Map<String, dynamic> update;
+
+  /// At the very top of the screen, where it also has to clear the status bar.
+  final bool top;
   @override
   Widget build(BuildContext context) => Material(
     color: gold,
@@ -126,7 +129,7 @@ class UpdateBanner extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: EdgeInsets.fromLTRB(20, 14 + (top ? MediaQuery.paddingOf(context).top : 0), 20, 14),
         child: Row(children: [
           const Icon(Icons.system_update, color: ink),
           const SizedBox(width: 12),

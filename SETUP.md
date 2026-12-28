@@ -21,9 +21,10 @@ Follow the first lines of `notify/Code.gs`, then add `--dart-define=NOTIFY_URL=<
 ## Releasing an update
 1. Raise `version` in `app/pubspec.yaml`, both parts (e.g. `1.1.0+3`), and commit.
 2. `./release.sh "What is new"` builds, checks and uploads the APK to the `apk` branch.
-3. In the app, Updates shows the new version: publish it as optional or required.
+3. Everyone is offered it as an optional update, in a bar at the top of the app. To force it, turn on
+   **Required** in the app under Updates.
 
-Install a required update on your own phone before publishing it. If a release is bad, Withdraw it.
+Install a version on your own phone before requiring it. If a required version is bad, turn Required off.
 
 ## Keep safe
 `app/android/release.jks` and `app/android/key.properties` are the signing key. Lose them and no phone can

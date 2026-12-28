@@ -6,7 +6,7 @@
      and send it to the owner to try. Do not push to any branch and do not run `./release.sh`.
   2. Only when the owner says to upload it: push `main`, run `./release.sh "What is new"`, then give the share link:
      https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker.apk
-- The owner decides in the app (Updates) whether a version is optional or required. Never publish it for them.
+- Uploading offers the version to every student at once, as optional. Only the owner makes it required, in the app (Updates).
 - Building needs `app/android/release.jks`, `app/android/key.properties` and `app/android/app/google-services.json`.
   They are not in this public repo: ask the owner for them, never commit them, never create a new key.
 - A change to `firebase/firestore.rules` only takes effect when the owner pastes it in the Firebase console.

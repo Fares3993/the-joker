@@ -405,13 +405,26 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
     final releases = _list(await api.call('admin_releases'));
     try {
       final b = await api.call('admin_latest_build') as Map?;
-      final newer = b != null && (releases.isEmpty || b['version_code'] > releases.first['version_code']);
-      _build = newer ? Json.from(b) : null;
+      _build = b == null ? null : Json.from(b);
     } catch (_) {
-      _build = null; // the published list still works without it
+      _build = null; // the rest of the page still works without it
     }
     return releases;
   }
+
+  Future<void> _require(Json build, bool known) async {
+    if (!await confirm(context, 'Require version ${build['version_name']}?', 'Nobody can open the app until they install it. Try it on your own phone first.', 'Require') || !mounted) return;
+    if (known) {
+      await _setMandatory(build, true);
+    } else {
+      await _publish(build);
+    }
+  }
+
+  Future<void> _setMandatory(Json r, bool on) => act(
+    () => api.call('admin_set_mandatory', {'p_version_code': r['version_code'], 'p_mandatory': on}),
+    on ? 'Now required for everyone' : 'Now optional',
+  );
 
   Future<void> _publish(Json build) async {
     final url = build['url'] as String;
@@ -444,67 +457,45 @@ class _UpdatesState extends _TabState<_Updates, List<Json>> {
         : null;
     if (problem != null) return toast(context, problem);
 
-    final notes = TextEditingController(text: build['notes']);
-    var mandatory = false;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
-          scrollable: true,
-          title: Text('Publish version ${info!['versionName']}'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: notes, style: inputStyle, minLines: 3, maxLines: 6, decoration: const InputDecoration(hintText: "What's new?")),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero, value: mandatory, onChanged: (v) => set(() => mandatory = v),
-              title: const Text('Required'), subtitle: const Text('Nobody can open the app until they update'),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Publish')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
     await act(() => api.call('admin_publish', {
       'p_version_code': info!['versionCode'], 'p_version_name': info['versionName'], 'p_url': url, 'p_sha256': hash,
-      'p_notes': notes.text.trim(), 'p_mandatory': mandatory,
-    }), 'Update published');
+      'p_notes': build['notes'], 'p_mandatory': true,
+    }), 'Now required for everyone');
   }
 
   @override
-  Widget content(List<Json> data) => page([
-    if (_build != null)
-      _Card(color: burgundy, children: [
-        Text('Version ${_build!['version_name']} is ready', style: title(26)),
-        if ('${_build!['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_build!['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
-        const SizedBox(height: 14),
-        FilledButton(
-          onPressed: working ? null : () => _publish(_build!),
-          child: Text(_progress != null ? 'Checking the file ${(_progress! * 100).round()}%' : 'Publish to students'),
-        ),
-      ]),
-    if (data.isEmpty && _build == null) const _Empty('No updates yet', 'A new version shows up here by itself, ready for you to publish.'),
-    for (final r in data)
-      _Card(children: [
-        Text('Version ${r['version_name']}', style: title(24)),
-        if ('${r['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(r['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero, title: const Text('Required for everyone'), value: r['mandatory'],
-          onChanged: working ? null : (v) => act(() => api.call('admin_set_mandatory', {'p_version_code': r['version_code'], 'p_mandatory': v})),
-        ),
-        TextButton(
-          onPressed: () async {
-            if (await confirm(context, 'Withdraw version ${r['version_name']}?', 'Students will no longer be offered it. Phones that already updated keep it.', 'Withdraw')) {
-              await act(() => api.call('admin_delete_release', {'p_version_code': r['version_code']}), 'Withdrawn');
-            }
-          },
-          child: const Text('Withdraw'),
-        ),
-      ]),
-  ]);
+  Widget content(List<Json> data) {
+    final b = _build;
+    final known = b == null ? null : data.where((r) => r['version_code'] == b['version_code']).firstOrNull;
+    final required = known?['mandatory'] == true;
+    final older = data.where((r) => r['mandatory'] == true && r['version_code'] != b?['version_code']);
+    return page([
+      if (b == null && older.isEmpty) const _Empty('No updates yet', 'New versions show up here by themselves.'),
+      if (b != null)
+        _Card(color: burgundy, children: [
+          Text('Version ${b['version_name']}', style: title(28)),
+          if ('${b['notes']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(b['notes'], style: const TextStyle(fontSize: 15, height: 1.5))),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero, title: const Text('Required'),
+            subtitle: Text(
+              _progress != null ? 'Checking the file ${(_progress! * 100).round()}%'
+                  : required ? 'Nobody can open the app without it.' : 'Optional. Everyone sees a bar offering it.',
+            ),
+            value: required,
+            onChanged: working ? null : (on) => on ? _require(b, known != null) : _setMandatory(b, false),
+          ),
+        ]),
+      for (final r in older)
+        _Card(children: [
+          Text('Version ${r['version_name']}', style: title(22)),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero, title: const Text('Required'), subtitle: const Text('Anyone on an older version must update.'),
+            value: true, onChanged: working ? null : (_) => _setMandatory(r, false),
+          ),
+        ]),
+    ]);
+  }
 }
 
 // ---------- settings ----------

@@ -15,6 +15,14 @@ abstract class Backend {
   Future<dynamic> call(String fn, [Map<String, dynamic> params = const {}]);
 }
 
+/// The newest version above [current], required if any version above it was made required.
+Map<String, dynamic>? pickUpdate(int current, List<Map<String, dynamic>> releases, Map<String, dynamic>? build) {
+  final newer = [...releases, ?build].where((r) => r['version_code'] > current).toList();
+  if (newer.isEmpty) return null;
+  final newest = newer.reduce((a, b) => b['version_code'] > a['version_code'] ? b : a);
+  return {...newest, 'mandatory': newer.any((r) => r['mandatory'] == true)};
+}
+
 class Device {
   const Device(this.id, this.name, this.versionCode, this.versionName);
   final String id, name, versionName;

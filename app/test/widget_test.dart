@@ -133,13 +133,21 @@ void main() {
     expect(find.text('Unblock'), findsOneWidget);
     await t.tap(find.text('Updates'));
     await settle(t);
-    expect(find.text('Version 1.0.1 is ready'), findsOneWidget);
+    expect(find.textContaining('Everyone sees a bar'), findsOneWidget);
     await shot(t, '9-admin-updates');
     b.releases.add({'version_code': 2, 'version_name': '1.0.1', 'notes': '', 'mandatory': false});
-    await t.fling(find.text('Publish to students'), const Offset(0, 400), 1000);
+    await t.fling(find.text('Version 1.0.1'), const Offset(0, 400), 1000);
     await settle(t);
     await settle(t);
-    expect(find.text('Publish to students'), findsNothing, reason: 'already published');
+    await t.tap(find.byType(Switch));
+    await settle(t);
+    expect(b.releases.single['mandatory'], false, reason: 'asks first');
+    await t.tap(find.text('Require'));
+    await settle(t);
+    expect(b.releases.single['mandatory'], true);
+    await t.tap(find.byType(Switch));
+    await settle(t);
+    expect(b.releases.single['mandatory'], false);
     await t.tap(find.text('Settings'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'friend@gmail.com');
@@ -164,6 +172,8 @@ void main() {
     await t.pump(const Duration(seconds: 50));
     await settle(t);
     expect(find.text('Version 1.1.0 is ready'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Version 1.1.0 is ready')).dy, lessThan(60), reason: 'bar is at the top');
+    await shot(t, '10-optional-update');
     await end(t);
   });
 
@@ -188,6 +198,17 @@ void main() {
       await settle(t);
     }
     await end(t);
+  });
+
+  test('which update is offered', () {
+    Map<String, dynamic> v(int c, [bool? m]) => {'version_code': c, 'mandatory': ?m};
+    expect(pickUpdate(3, [], v(3)), isNull);
+    expect(pickUpdate(3, [], null), isNull);
+    expect(pickUpdate(3, [], v(4)), {'version_code': 4, 'mandatory': false}, reason: 'uploaded = optional for everyone');
+    expect(pickUpdate(3, [v(4, true)], v(4))!['mandatory'], true);
+    expect(pickUpdate(3, [v(4, true)], v(5)), {'version_code': 5, 'mandatory': true});
+    expect(pickUpdate(4, [v(4, true)], v(5))!['mandatory'], false);
+    expect(pickUpdate(3, [v(4, true)], null)!['mandatory'], true, reason: 'still required when GitHub is down');
   });
 
   test('digits and phone numbers', () {

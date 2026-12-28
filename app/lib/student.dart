@@ -293,7 +293,9 @@ class HomeScreen extends StatelessWidget {
     final u = update;
     return Scaffold(
       backgroundColor: deep,
-      body: LayoutBuilder(builder: (context, box) {
+      body: Column(children: [
+        if (u != null) UpdateBanner(update: u, top: true),
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: u != null, child: LayoutBuilder(builder: (context, box) {
         final top = MediaQuery.paddingOf(context).top;
         // Leave exactly the room the five books need; scroll on short screens.
         final cityH = (box.maxHeight - 5 * 91 - 54).clamp(270.0, box.maxWidth * 420 / 390);
@@ -325,7 +327,6 @@ class HomeScreen extends StatelessWidget {
                   Positioned(top: top + 4, left: 8, child: const BackButton(color: cream)),
               ]),
             ),
-            if (u != null) UpdateBanner(update: u),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(children: [for (final s in skills) _Book(s)]),
@@ -334,7 +335,8 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 40),
           ]),
         );
-      }),
+      }))),
+      ]),
     );
   }
 }
