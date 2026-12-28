@@ -221,7 +221,7 @@ class FirebaseBackend implements Backend {
 
   Future<_Doc> _course() async {
     try {
-      return await _get('settings', 'levels') ?? defaultCourse();
+      return withGoals(await _get('settings', 'levels') ?? defaultCourse());
     } catch (e) {
       if (!_denied(e)) rethrow;
       return defaultCourse(); // rules from before levels could be edited
@@ -269,7 +269,7 @@ class FirebaseBackend implements Backend {
     final old = (await t.get(ref)).data()?['lectures'] as Map? ?? {};
     final now = jsonDecode(jsonEncode(old)) as Map;
     mergeSheet({'lectures': now}, p['p_lecture'], grades, notes);
-    final course = levelsOf((await t.get(_doc('settings', 'levels'))).data());
+    final course = levelsOf(withGoals((await t.get(_doc('settings', 'levels'))).data() ?? defaultCourse()));
     final earned = earnedLevels(course, {id: pointsIn(now)}).difference(earnedLevels(course, {id: pointsIn(old)}));
     final user = await t.get(_doc('users', uid));
     if (!user.exists) throw Exception('not_found');
@@ -285,7 +285,7 @@ class FirebaseBackend implements Backend {
   /// Students who already have the points a changed level now asks for get it at once.
   Future<void> _setCourse(_Doc course) async {
     final before = levelsOf(await _course()), after = levelsOf(course);
-    if (after.any((l) => l.need != null)) {
+    if (after.any((l) => l.goal != null)) {
       final points = <String, Map<int, num>>{};
       for (final d in (await _db.collection('sheets').get(_online)).docs) {
         (points[d['uid']] ??= {})[d['level']] = pointsIn(d['lectures'] as Map);

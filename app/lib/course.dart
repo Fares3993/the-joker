@@ -3,12 +3,12 @@ import 'package:material_ui/material_ui.dart';
 /// A level of the course. [id] never changes and is what the server knows it by;
 /// [number] is only its place in the list.
 class Level {
-  const Level(this.id, this.number, this.name, this.subtitle, this.picture, this.need);
+  const Level(this.id, this.number, this.name, this.subtitle, this.picture, this.goal);
   final int id, number;
   final String name, subtitle, picture;
 
-  /// Points in the level before that open this one by itself; null when only an admin opens it.
-  final int? need;
+  /// Points in this level that open the next one by itself; null when only an admin opens it.
+  final int? goal;
   String get image => pictureAsset(picture);
 }
 
@@ -26,7 +26,7 @@ Map<String, dynamic> defaultCourse() => {
 
 List<Level> levelsOf(Map? course) => [
   for (final (i, l) in ((course ?? defaultCourse())['items'] as List).indexed)
-    Level(l['id'], i + 1, l['name'], l['subtitle'] ?? '', l['picture'] ?? '', i == 0 ? null : l['need']),
+    Level(l['id'], i + 1, l['name'], l['subtitle'] ?? '', l['picture'] ?? '', l['goal']),
 ];
 
 /// IDs of the levels someone may open. Everyone starts with level 1; an admin opens the rest.
@@ -44,10 +44,22 @@ num pointsIn(Map lectures) {
   return sum;
 }
 
+/// Version 1.0.11 kept a level's goal on the level after it, as 'need'.
+Map<String, dynamic> withGoals(Map course) {
+  final items = course['items'] as List;
+  return {
+    ...course,
+    'items': [
+      for (final (i, l) in items.indexed)
+        {...l as Map, 'goal': l['goal'] ?? items.elementAtOrNull(i + 1)?['need']}..remove('need'),
+    ],
+  };
+}
+
 /// Which levels [points] (by level ID) are enough for.
 Set<int> earnedLevels(List<Level> levels, Map<int, num> points) => {
-  for (final l in levels.skip(1))
-    if (l.need != null && (points[levels[l.number - 2].id] ?? 0) >= l.need!) l.id,
+  for (final l in levels)
+    if (l.goal != null && l.number < levels.length && (points[l.id] ?? 0) >= l.goal!) levels[l.number].id,
 };
 
 /// One line of the progress record.

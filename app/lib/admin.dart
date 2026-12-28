@@ -32,13 +32,6 @@ class _AdminScreenState extends State<AdminScreen> {
     appBar: AppBar(
       backgroundColor: stage, foregroundColor: cream, toolbarHeight: 68,
       title: Text(const ['Requests', 'Students', 'Levels', 'Updates', 'Settings'][_tab], style: title(30)),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeScreen(name: 'Teacher', levels: widget.levels, open: {for (final l in widget.levels) l.id}))),
-          child: const Text('View course'),
-        ),
-        const SizedBox(width: 8),
-      ],
     ),
     body: Column(children: [
       if (widget.update != null) UpdateBanner(update: widget.update!),
@@ -594,7 +587,7 @@ class _LevelsState extends _TabState<_Levels, Json> {
   /// Adds a level, or changes [old].
   Future<void> _edit(Json data, [Json? old]) async {
     final made = await showModalBottomSheet<Json>(
-      context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true, builder: (_) => _LevelForm(old, _before(data, old)),
+      context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true, builder: (_) => _LevelForm(old),
     );
     if (made == null) return;
     final items = _list(data['items']);
@@ -602,12 +595,6 @@ class _LevelsState extends _TabState<_Levels, Json> {
     // A deleted level's ID is never used again, or its old grades would come back.
     final id = (data['last'] as int) + 1;
     await _save(id, [...items, {'id': id, ...made}], 'Level added. Open it for students in Students.');
-  }
-
-  /// The name of the level before [level], or before a new one.
-  String? _before(Json data, Json? level) {
-    final items = _list(data['items']), i = level == null ? items.length : items.indexWhere((l) => l['id'] == level['id']);
-    return i > 0 ? items[i - 1]['name'] : null;
   }
 
   Future<void> _delete(Json data, Json level) async {
@@ -631,7 +618,7 @@ class _LevelsState extends _TabState<_Levels, Json> {
             child: ListTile(
               contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6), leading: _Thumb(l['picture'], width: 72),
               title: Text(l['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              subtitle: Text(['Level ${i + 1}', if (i > 0 && l['need'] != null) 'opens at ${l['need']} points', if ('${l['subtitle'] ?? ''}'.isNotEmpty) l['subtitle']].join(', '), style: const TextStyle(color: soft)),
+              subtitle: Text(['Level ${i + 1}', if (l['goal'] != null) '${l['goal']} points', if ('${l['subtitle'] ?? ''}'.isNotEmpty) l['subtitle']].join(', '), style: const TextStyle(color: soft)),
               onTap: working ? null : () => _edit(data, l),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(tooltip: 'Edit ${l['name']}', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: working ? null : () => _edit(data, l)),
@@ -645,18 +632,15 @@ class _LevelsState extends _TabState<_Levels, Json> {
 }
 
 class _LevelForm extends StatefulWidget {
-  const _LevelForm(this.old, this.before);
+  const _LevelForm(this.old);
   final Json? old;
-
-  /// The level whose points can open this one; null for the first.
-  final String? before;
   @override
   State<_LevelForm> createState() => _LevelFormState();
 }
 
 class _LevelFormState extends State<_LevelForm> {
   late final _name = TextEditingController(text: widget.old?['name']), _subtitle = TextEditingController(text: widget.old?['subtitle']),
-      _need = TextEditingController(text: '${widget.old?['need'] ?? ''}');
+      _goal = TextEditingController(text: '${widget.old?['goal'] ?? ''}');
   String? _error;
   late String _picture = widget.old?['picture'] ?? pictures.first;
 
@@ -664,14 +648,14 @@ class _LevelFormState extends State<_LevelForm> {
   void dispose() {
     _name.dispose();
     _subtitle.dispose();
-    _need.dispose();
+    _goal.dispose();
     super.dispose();
   }
 
   void _done() {
-    final t = latinDigits(_need.text.trim()), need = int.tryParse(t);
-    if (t.isNotEmpty && (need == null || need < 1 || need > 100000)) return setState(() => _error = 'Points must be a whole number above 0.');
-    Navigator.pop(context, <String, dynamic>{'name': _name.text.trim(), 'subtitle': _subtitle.text.trim(), 'picture': _picture, 'need': need});
+    final t = latinDigits(_goal.text.trim()), goal = int.tryParse(t);
+    if (t.isNotEmpty && (goal == null || goal < 1 || goal > 100000)) return setState(() => _error = 'Points must be a whole number above 0.');
+    Navigator.pop(context, <String, dynamic>{'name': _name.text.trim(), 'subtitle': _subtitle.text.trim(), 'picture': _picture, 'goal': goal});
   }
 
   @override
@@ -683,15 +667,15 @@ class _LevelFormState extends State<_LevelForm> {
       TextField(controller: _name, style: inputStyle, maxLength: 24, textCapitalization: TextCapitalization.words, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Level name', counterText: '')),
       const SizedBox(height: 10),
       TextField(controller: _subtitle, style: inputStyle, maxLength: 24, decoration: const InputDecoration(hintText: 'Small text under the name (optional)', counterText: '')),
-      if (widget.before != null) ...[
-        const SizedBox(height: 18),
-        Text('Points needed in ${widget.before} to open it', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _need, style: inputStyle, keyboardType: TextInputType.number, maxLength: 6,
-          decoration: InputDecoration(hintText: 'Empty: only you open it', counterText: '', errorText: _error),
-        ),
-      ],
+      const SizedBox(height: 18),
+      const Text('Points to pass this level', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 4),
+      const Text('The next level opens by itself at this total. Leave it empty to open it yourself.', style: TextStyle(fontSize: 14, height: 1.4, color: soft)),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _goal, style: inputStyle, keyboardType: TextInputType.number, maxLength: 6,
+        decoration: InputDecoration(hintText: 'For example 150', counterText: '', errorText: _error),
+      ),
       const SizedBox(height: 18),
       const Text('Picture', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
       const SizedBox(height: 10),

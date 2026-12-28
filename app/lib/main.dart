@@ -93,6 +93,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
   String? _error;
   bool _busy = false, _again = false;
   Timer? _timer, _updates;
+  final _points = ValueNotifier<Map<int, num>>(const {});
   StreamSubscription<void>? _auth;
 
   @override
@@ -113,6 +114,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     _auth?.cancel();
     _timer?.cancel();
     _updates?.cancel();
+    _points.dispose();
     super.dispose();
   }
 
@@ -176,6 +178,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     // Admins, and students an admin allowed it for.
     bool allowed(Map<String, dynamic>? s) => s?['state'] == 'admin' || (s?['state'] == 'active' && s?['screenshots'] == true);
     if (allowed(status) != allowed(_status)) unawaited(Device.allowScreenshots(allowed(status)));
+    _points.value = {for (final e in (status['points'] as Map? ?? const {}).entries) int.parse('${e.key}'): e.value as num};
     setState(() {
       _status = status;
       _update = update;
@@ -202,7 +205,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       'need_name' => NameScreen(api: api, device: widget.device, email: s['email'], onDone: _refresh),
       'otp' => OtpScreen(api: api, device: widget.device, status: s, onDone: _refresh),
       'blocked' => BlockedScreen(onSignOut: api.signOut),
-      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], api: api, levels: levelsOf(s['course']), open: openLevels(s), points: {for (final e in (s['points'] as Map? ?? const {}).entries) int.parse('${e.key}'): e.value as num}, update: _update, onSignOut: api.signOut),
+      'active' => HomeScreen(name: s['full_name'], studentNo: s['student_no'], api: api, levels: levelsOf(s['course']), open: openLevels(s), points: _points, update: _update, onSignOut: api.signOut),
       'admin' => AdminScreen(api: api, levels: levelsOf(s['course']), isOwner: s['is_owner'], email: s['email'], update: _update),
       _ => LoginScreen(api: api),
     };

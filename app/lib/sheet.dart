@@ -203,22 +203,14 @@ class _SheetScreenState extends State<SheetScreen> {
   }
 
   Widget _total() {
-    final points = pointsIn(_data!['lectures'] as Map), next = widget.next, need = next?.need;
+    final points = pointsIn(_data!['lectures'] as Map);
     return _Box(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           const Expanded(child: Text('Total, all lectures', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
-          Text(need == null ? gradeText(points) : '${gradeText(points)} / $need', style: title(24, gold)),
+          Text(gradeText(points), style: title(24, gold)),
         ]),
-        if (need != null) ...[
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(value: (points / need).clamp(0, 1).toDouble(), minHeight: 6, color: gold, backgroundColor: cardLine),
-          ),
-          const SizedBox(height: 10),
-          Text(points >= need ? 'Enough to open ${next!.name}.' : '${gradeText(need - points)} more to open ${next!.name}.', style: const TextStyle(fontSize: 14, color: soft)),
-        ],
+        if (widget.level.goal != null) Padding(padding: const EdgeInsets.only(top: 12), child: GoalBar(widget.level, widget.next, points)),
       ]),
     );
   }
@@ -304,6 +296,33 @@ class _SheetScreenState extends State<SheetScreen> {
       ]),
     ),
   );
+}
+
+/// How far a student is from the points that open the next level.
+class GoalBar extends StatelessWidget {
+  const GoalBar(this.level, this.next, this.points, {super.key});
+  final Level level;
+  final Level? next;
+  final num points;
+
+  @override
+  Widget build(BuildContext context) {
+    final goal = level.goal;
+    if (goal == null) return const SizedBox();
+    final left = goal - points;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: LinearProgressIndicator(value: (points / goal).clamp(0, 1).toDouble(), minHeight: 6, color: gold, backgroundColor: cardLine),
+      ),
+      const SizedBox(height: 8),
+      Text('${gradeText(points)} of $goal points', style: const TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w600)),
+      Text(
+        left <= 0 ? 'Goal reached' : '${gradeText(left)} more to ${next == null ? 'finish the course' : 'open ${next!.name}'}',
+        style: const TextStyle(fontSize: 14, height: 1.35, color: gold),
+      ),
+    ]);
+  }
 }
 
 class _Box extends StatelessWidget {

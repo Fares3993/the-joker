@@ -137,7 +137,7 @@ void main() {
     await t.tap(find.text('Steps'));
     await settle(t);
     expect(find.byType(LevelScreen), findsNothing);
-    expect(find.textContaining('Steps is locked'), findsOneWidget);
+    expect(find.text('Steps is still locked.'), findsOneWidget);
     b.levels = [1, 2];
     await t.pump(const Duration(seconds: 50));
     await settle(t);
@@ -425,14 +425,14 @@ void main() {
     await settle(t);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     await t.enterText(find.byType(TextField).first, 'Ladder');
-    expect(find.text('Points needed in Roots to open it'), findsOneWidget);
+    expect(find.text('Points to pass this level'), findsOneWidget);
     await t.enterText(find.byType(TextField).at(2), '150');
     await settle(t);
     await shot(t, '15-admin-level-form');
     await t.tap(find.text('Save'));
     await settle(t);
     expect(find.text('Ladder'), findsOneWidget);
-    expect(find.text('Level 2, opens at 150 points'), findsOneWidget);
+    expect(find.text('Level 2, 150 points'), findsOneWidget);
     await t.tap(find.byTooltip('Delete Roots'));
     await settle(t);
     expect(b.course!['items'], hasLength(12), reason: 'asks first');
@@ -455,16 +455,19 @@ void main() {
     final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
     b.sheets['student_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 40, 'buzz': 5}, 'notes': <String, dynamic>{'exam': 'Good work, check the past tense.'}}};
     b.course = defaultCourse();
-    b.course!['items'][1]['need'] = 100;
+    b.course!['items'][0]['goal'] = 100;
     await start(t, b);
     Future<void> openRecord() async {
       await t.tap(find.text('Roots'));
       await settle(t);
+      expect(find.textContaining('to open Steps').hitTestable(), findsOneWidget);
+      await shot(t, '21-level-goal');
       await t.tap(find.text('Progress record'));
       await settle(t);
     }
 
-    expect(find.text('45 of 100 points in Roots'), findsOneWidget);
+    expect(find.text('45 of 100 points'), findsOneWidget);
+    expect(find.text('55 more to open Steps'), findsOneWidget);
     await t.runAsync(() async {
       for (final l in levelsOf(null)) {
         await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
@@ -473,7 +476,7 @@ void main() {
     await settle(t);
     await shot(t, '20-home-points');
     await openRecord();
-    expect(find.text('55 more to open Steps.', skipOffstage: false), findsOneWidget);
+    expect(find.text('55 more to open Steps'), findsOneWidget);
     expect(find.text('40'), findsOneWidget);
     expect(find.text('Good work, check the past tense.'), findsOneWidget);
     await shot(t, '16-record');
@@ -572,13 +575,16 @@ void main() {
 
   test('points in one level open the next', () {
     final c = defaultCourse();
-    c['items'][1]['need'] = 100;
-    c['items'][2]['need'] = 50;
-    c['items'][0]['need'] = 1;
+    c['items'][0]['goal'] = 100;
+    c['items'][1]['goal'] = 50;
+    c['items'][11]['goal'] = 1;
     final l = levelsOf(c);
     expect(earnedLevels(l, {1: 99.5}), <int>{});
     expect(earnedLevels(l, {1: 100}), {2});
-    expect(earnedLevels(l, {1: 100, 2: 60, 3: 900}), {2, 3}, reason: 'level 4 asks for nothing, so an admin opens it');
+    expect(earnedLevels(l, {1: 100, 2: 60, 3: 900, 12: 5}), {2, 3}, reason: 'level 3 has no goal, and nothing comes after 12');
+    final old = defaultCourse()..['items'][1]['need'] = 70;
+    expect(levelsOf(withGoals(old)).first.goal, 70, reason: 'set in version 1.0.11');
+    expect(withGoals(old)['items'][1].containsKey('need'), false);
     expect(pointsIn({'1': {'grades': {'exam': 40, 'buzz': 5.5}}, '2': {'notes': {'exam': 'x'}}, '3': {'grades': {'extra': 4}}}), 49.5);
   });
 
