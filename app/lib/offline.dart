@@ -279,7 +279,7 @@ class OfflineBackend implements Backend {
           final n = p['p_lecture'] as int, changes = d['changes'] as Map;
           switch (op['fn']) {
             case 'admin_save_sheet':
-              mergeSheet(d, n, p['p_grades'], p['p_notes']);
+              mergeSheet(d, n, p['p_grades'], p['p_notes'], _copy(p['p_holes']));
             case 'admin_decide_grades' when p['p_approve']:
               mergeSheet(d, n, p['p_grades'], null);
               changes.remove('$n');

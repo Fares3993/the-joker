@@ -18,3 +18,9 @@
 - Videos of a lecture: `lib/listen.dart` writes the words on the admin's phone (models downloaded once, addresses checked by `flutter test tool/download_check.dart`), `lib/script.dart`
   holds the lines and their times, `lib/scene.dart` plays them, with the real video or drawn people (`lib/cartoon.dart`, `cartoon` in the scene). The scene is in `content/<level>/lectures/<n>` under
   `scenes`, the video itself in 900 KB pieces in `content/<level>/media/<id>_<piece>`. The app never records the student.
+
+## Grades paper and holes
+`app/lib/paper.dart` draws the teacher's paper (`record.jpg`, 1024x1536) with the grades written on it. Holes are
+`sheets/{uid}_{level}.lectures.{n}.holes.{id} = {points, at: [x, y, ...]}` in paper pixels; points come off the lecture total.
+Pictures: `assets/images/holes/{kind}_{size}.webp`, kind 1-5 picked from the place, so it is the same on every phone.
+Only admins make or remove holes (hidden for students, and refused by the rules).

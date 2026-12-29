@@ -18,6 +18,7 @@ import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
 import 'package:the_joker/cartoon.dart';
 import 'package:the_joker/conversation.dart';
+import 'package:the_joker/paper.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/student.dart';
@@ -161,6 +162,7 @@ void main() {
 
   setUpAll(() async {
     Future<ByteData> file(String p) async => ByteData.sublistView(await File(p).readAsBytes());
+    await (FontLoader('Caveat')..addFont(file('assets/fonts/Caveat.ttf'))).load();
     await (FontLoader('Cinzel')..addFont(file('assets/fonts/Cinzel.ttf'))).load();
     await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
@@ -839,7 +841,7 @@ void main() {
     expect(lectureCount(b.course!, 1), 0, reason: 'each level has its own');
     await t.tap(find.text('Lecture 2'));
     await settle(t);
-    await t.tap(find.text('Edit grades and notes'));
+    await t.tap(find.text('Edit grades'));
     await settle(t);
     await t.enterText(find.byType(TextField).at(0), '48');
     await t.enterText(find.byType(TextField).at(1), 'Excellent.');
@@ -848,11 +850,84 @@ void main() {
     await t.tap(find.text('Save'));
     await settle(t);
     expect(b.sheets['u1_2'], {'2': {'grades': {'exam': 48}, 'notes': {'exam': 'Excellent.'}}});
-    expect(find.text('48'), findsNWidgets(2), reason: 'the grade and the total');
+    expect(find.text('48'), findsOneWidget);
+    expect(find.text('Excellent.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+
+    // Holes: chosen by points, made by a pen, taken off the total.
+    Future<void> hole(int points) async {
+      await t.tap(find.text('Make a hole'));
+      await settle(t);
+      await t.runAsync(() async {
+        for (final e in find.byType(Image).evaluate()) {
+          await precacheImage((e.widget as Image).image, e);
+        }
+      });
+      await t.pump();
+      if (points == 20) await shot(t, '33-hole-choice');
+      await t.tap(find.text('−$points'));
+      await t.pump();
+      await t.tap(find.text('Take off $points points'));
+      await t.pump();
+      for (var i = 0; i < 160; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await hole(20);
+    final made = b.sheets['u1_2']!['2']['holes'] as Map;
+    expect((made.values.single['points'], (made.values.single['at'] as List).length), (20, 4), reason: 'one small and one large');
+    expect(b.sheets['u1_2']!['2']['grades'], {'exam': 48}, reason: 'the grade itself stays');
+    await hole(5);
+    await hole(15);
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await t.drag(find.byType(ListView).last, const Offset(0, -150));
+    await settle(t);
+    await shot(t, '34-paper');
+    await t.dragUntilVisible(find.text('Lecture total'), find.byType(ListView).last, const Offset(0, -80));
+    await settle(t);
+    expect((find.text('−20').evaluate().length, find.text('8').evaluate().length), (1, 1), reason: '48 - 20 - 5 - 15');
+    await shot(t, '35-paper-total');
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.text('Remove').first);
+      await settle(t);
+      await t.tap(find.text('Remove').last);
+      await t.pump(const Duration(seconds: 5));
+      await settle(t);
+    }
+    expect(b.sheets['u1_2']!['2']['holes'], isEmpty);
+    expect(find.text('Hole'), findsNothing);
+    await t.drag(find.byType(ListView).last, const Offset(0, 2000));
+    await settle(t);
     await t.tap(find.byType(BackButton));
     await settle(t);
     expect(find.text('48'), findsNWidgets(3), reason: 'the grade, the lecture and the level');
     await shot(t, '25-admin-lectures');
+    await end(t);
+  });
+
+  testWidgets('a student sees a hole but cannot make or remove one', (t) async {
+    final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    b.course = withLectures(defaultCourse(), 1, 1);
+    b.sheets['student_1'] = {'1': {'grades': {'exam': 40}, 'holes': {'7': {'points': 15, 'at': [700.0, 700.0]}}}};
+    await start(t, b);
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Grades').last);
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    await t.dragUntilVisible(find.text('Lecture total'), find.byType(ListView).last, const Offset(0, -80));
+    await settle(t);
+    expect(find.text('−15'), findsOneWidget);
+    expect(find.text('25'), findsOneWidget);
+    expect(find.text('Make a hole'), findsNothing);
+    expect(find.text('Remove'), findsNothing);
     await end(t);
   });
 
@@ -893,6 +968,37 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 5500)); // it looks again every 5 seconds
     expect(b.changes.single['grades'], {'exam': 45});
     app.close();
+  });
+
+  test('holes', () {
+    expect([for (final p in [5, 10, 15, 20, 25, 30, 35, 60]) holesFor(p)], [[5], [10], [15], [5, 15], [10, 15], [15, 15], [5, 15, 15], [15, 15, 15, 15]]);
+    final lecture = <String, dynamic>{'grades': {'exam': 50, 'homework': 100}, 'holes': <String, dynamic>{'a': {'points': 20, 'at': [1, 1, 2, 2]}, 'b': {'points': 10, 'at': [3, 3]}}};
+    expect((gradesTotal(lecture), lostIn(lecture), pointsIn({'1': lecture})), (150, 30, 120));
+    expect(pointsIn({'1': {'grades': {'exam': 5}, 'holes': {'a': {'points': 30, 'at': <int>[]}}}, '2': {'grades': {'exam': 7}}}), 7, reason: 'a lecture never goes below zero');
+
+    // Every cell but one is full: holes still find a place, off the writing and off each other.
+    final random = Random(1);
+    for (var round = 0; round < 25; round++) {
+      final paper = <String, dynamic>{
+        'grades': {for (final a in activities) a.key: 50}, 'notes': {for (final a in activities.skip(1)) a.key: 'Read this part again at home and learn the new words, then tell me what they mean next week.'},
+        'holes': <String, dynamic>{},
+      };
+      for (final (i, points) in [20, 5, 10].indexed) {
+        (paper['holes'] as Map)['$i'] = {'points': points, 'at': freeSpots(holesFor(points), paper, random)};
+      }
+      final all = [for (final h in (paper['holes'] as Map).values) ...holesIn(h as Map)];
+      expect(all.length, 4);
+      for (final (i, (at, r)) in all.indexed) {
+        for (final (other, or) in all.skip(i + 1)) {
+          expect((at - other).distance, greaterThan(r + or));
+        }
+        for (var row = 0; row < 7; row++) {
+          final y = 560 + row * 101.0;
+          expect(Rect.fromLTRB(430, y + 30, 510, y + 70).inflate(r).contains(at), false, reason: 'on a grade');
+          if (row > 0) expect(Rect.fromLTRB(580, y + 30, 850, y + 70).inflate(r - 6).contains(at), false, reason: 'on a note, $at $r');
+        }
+      }
+    }
   });
 
   test('words of a video', () {

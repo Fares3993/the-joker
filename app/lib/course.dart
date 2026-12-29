@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 /// A level of the course. [id] never changes and is what the server knows it by;
@@ -37,9 +39,7 @@ Set<int> openLevels(Map person) => {...(person['levels'] as List? ?? const [1]).
 num pointsIn(Map lectures) {
   num sum = 0;
   for (final l in lectures.values) {
-    for (final g in ((l as Map)['grades'] as Map? ?? const {}).values) {
-      sum += g as num;
-    }
+    sum += max(0, gradesTotal(l as Map) - lostIn(l));
   }
   return sum;
 }
@@ -104,6 +104,11 @@ List<(int, List<Map>)> places(List<Map> students) {
   return out;
 }
 
+num gradesTotal(Map lecture) => (lecture['grades'] as Map? ?? const {}).values.fold(0, (s, g) => s + (g as num));
+
+/// Points taken off with holes in the paper.
+int lostIn(Map lecture) => (lecture['holes'] as Map? ?? const {}).values.fold(0, (s, h) => s + (h['points'] as int));
+
 String placeText(int n) => '$n${n % 100 ~/ 10 == 1 ? 'th' : switch (n % 10) { 1 => 'st', 2 => 'nd', 3 => 'rd', _ => 'th' }} place';
 
 /// One line of the progress record.
@@ -129,8 +134,8 @@ const activities = [
 /// 45, 45.5, or a dash.
 String gradeText(dynamic g) => g == null ? '–' : g == (g as num).roundToDouble() ? '${g.toInt()}' : '$g';
 
-/// Puts [grades] and [notes] into lecture [n] of [sheet]; null or '' clears one.
-void mergeSheet(Map sheet, int n, Map? grades, Map? notes) {
+/// Puts [grades], [notes] and [holes] into lecture [n] of [sheet]; null or '' clears one.
+void mergeSheet(Map sheet, int n, Map? grades, Map? notes, [Map? holes]) {
   final lecture = (sheet['lectures'] as Map).putIfAbsent('$n', () => <String, dynamic>{}) as Map;
   void put(String field, Map? values) {
     if (values == null) return;
@@ -140,4 +145,5 @@ void mergeSheet(Map sheet, int n, Map? grades, Map? notes) {
 
   put('grades', grades);
   put('notes', notes);
+  put('holes', holes);
 }

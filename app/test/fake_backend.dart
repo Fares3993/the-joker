@@ -147,7 +147,7 @@ class FakeBackend implements Backend {
           },
         };
       case 'admin_save_sheet':
-        mergeSheet({'lectures': _lectures({'user_id': p['p_user_id'], 'level': p['p_level']})}, p['p_lecture'], p['p_grades'], p['p_notes']);
+        mergeSheet({'lectures': _lectures({'user_id': p['p_user_id'], 'level': p['p_level']})}, p['p_lecture'], p['p_grades'], p['p_notes'], p['p_holes']);
       case 'suggest_grades':
         await call('withdraw_grades', p);
         changes.add({

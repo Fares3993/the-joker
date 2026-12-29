@@ -294,6 +294,7 @@ class FirebaseBackend implements Backend {
         '${p['p_lecture']}': {
           if (grades != null && grades.isNotEmpty) 'grades': part(grades),
           if (notes != null && notes.isNotEmpty) 'notes': part(notes),
+          if (p['p_holes'] case final Map holes) 'holes': part(holes),
         },
       },
     };
@@ -305,7 +306,7 @@ class FirebaseBackend implements Backend {
     final uid = p['p_user_id'] as String, id = p['p_level'] as int, ref = _doc('sheets', '${uid}_$id');
     final old = (await t.get(ref)).data()?['lectures'] as Map? ?? {};
     final now = jsonDecode(jsonEncode(old)) as Map;
-    mergeSheet({'lectures': now}, p['p_lecture'], grades, notes);
+    mergeSheet({'lectures': now}, p['p_lecture'], grades, notes, p['p_holes']);
     final course = levelsOf(withGoals((await t.get(_doc('settings', 'levels'))).data() ?? defaultCourse()));
     final user = await t.get(_doc('users', uid));
     if (!user.exists) throw Exception('not_found');

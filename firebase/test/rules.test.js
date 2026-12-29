@@ -2,7 +2,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const now = serverTimestamp;
 let env;
@@ -255,6 +255,14 @@ test('progress records: admins write, a student reads only their own', async () 
   await no(getDoc(doc(ali(), 'sheets/bob_1')));
   await no(getDocs(collection(ali(), 'sheets')));
   await no(getDoc(doc(ali(101), 'sheets/ali_1'))); // another phone
+  // Holes: only admins make or remove them.
+  const hole = (h) => ({ uid: 'ali', level: 1, lectures: { 1: { holes: { 7: h } } } });
+  await no(setDoc(doc(ali(), 'sheets/ali_1'), hole({ points: 5, at: [500, 600] }), { merge: true }));
+  await yes(setDoc(doc(owner(), 'sheets/ali_1'), hole({ points: 20, at: [500, 600, 700, 800] }), { merge: true }));
+  await no(setDoc(doc(ali(), 'sheets/ali_1'), hole(deleteField()), { merge: true }));
+  await no(updateDoc(doc(ali(), 'sheets/ali_1'), { 'lectures.1.holes': {} }));
+  await no(updateDoc(doc(ali(), 'sheets/ali_1'), { 'lectures.1.holes.7.points': 5 }));
+  await yes(setDoc(doc(owner(), 'sheets/ali_1'), hole(deleteField()), { merge: true }));
   await no(deleteDoc(doc(ali(), 'sheets/ali_1')));
 });
 test('a student suggests grades; only an admin can make them count', async () => {
@@ -266,6 +274,8 @@ test('a student suggests grades; only an admin can make them count', async () =>
   await no(put({ grades: { exam: '40' } }));
   await no(put({ grades: { other: 1 } }));
   await no(put({ grades: {} }));
+  await no(put({ holes: { 7: null } })); // nor through a suggestion
+  await no(put({ grades: { exam: 40, holes: 0 } }));
   await no(put({ status: 'approved' }));
   await no(put({ student_no: 1000 }));
   await no(put({ full_name: 'Other Name Here' }));

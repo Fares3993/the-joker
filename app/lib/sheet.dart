@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
 import 'course.dart';
+import 'paper.dart';
 import 'student.dart' show latinDigits;
 import 'theme.dart';
 
@@ -50,7 +51,7 @@ abstract class RecordState<T extends StatefulWidget> extends State<T> {
 
   Map lecture(int n) => data!['lectures']['$n'] as Map? ?? const {};
   Map gradesIn(int n) => lecture(n)['grades'] as Map? ?? const {};
-  bool isEmpty(int n) => gradesIn(n).isEmpty && (lecture(n)['notes'] as Map? ?? const {}).isEmpty && !(data!['changes'] as Map).containsKey('$n');
+  bool isEmpty(int n) => gradesIn(n).isEmpty && (lecture(n)['notes'] as Map? ?? const {}).isEmpty && lostIn(lecture(n)) == 0 && !(data!['changes'] as Map).containsKey('$n');
 
   /// The lectures an admin added, and any that already have something in them.
   int get count => [
@@ -100,7 +101,7 @@ abstract class RecordState<T extends StatefulWidget> extends State<T> {
               Expanded(
                 child: ListView(padding: EdgeInsets.only(bottom: 20 + (bar == null ? MediaQuery.paddingOf(context).bottom : 0)), children: [
                   top,
-                  for (final c in children()) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: c),
+                  for (final c in children()) Padding(padding: EdgeInsets.symmetric(horizontal: c is RecordPaper ? 6 : 16), child: c),
                 ]),
               ),
               if (error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
@@ -192,6 +193,7 @@ class _SheetScreenState extends RecordState<SheetScreen> {
                             Text(gradeText(grades[a.key]), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                           ]),
                         ),
+                    if (lostIn(lecture(n)) > 0) Text('Holes −${lostIn(lecture(n))}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: warn)),
                   ]),
                 if (waiting) const Padding(padding: EdgeInsets.only(top: 9), child: Text('Change waiting for approval', style: TextStyle(fontSize: 14, color: gold))),
               ]),
@@ -239,6 +241,9 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   @override
   SheetScreen get sheet => widget.sheet;
   bool _editing = false;
+
+  /// The hole being made, while the pen moves.
+  String? _fresh;
   final _grades = {for (final a in activities) a.key: TextEditingController()};
   final _notes = {for (final a in activities) a.key: TextEditingController()};
 
@@ -303,8 +308,59 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   @override
   Widget build(BuildContext context) => _page('Lecture $_lecture', () => [
     if (_change != null && !_editing) _banner(),
-    _table(),
+    if (_editing) _table() else ...[
+      RecordPaper(
+        name: sheet.name, studentNo: sheet.studentNo, level: sheet.level.number, number: _lecture, lecture: _saved,
+        change: _pending ? _change!['grades'] as Map : const {}, fresh: _fresh, onDone: () { if (mounted) setState(() => _fresh = null); },
+      ),
+      const SizedBox(height: 14),
+      _total(),
+    ],
   ], _bottom);
+
+  Future<void> _makeHole() async {
+    final points = await askHole(context);
+    if (points == null || !mounted) return;
+    final id = '${DateTime.now().millisecondsSinceEpoch}', at = freeSpots(holesFor(points), _saved, Random());
+    // Named before it is saved, so it first appears under the pen.
+    setState(() => _fresh = id);
+    await _holes({id: {'points': points, 'at': at}}, '$points points taken off');
+    if (mounted && (_saved['holes'] as Map?)?[id] == null) setState(() => _fresh = null); // it was not saved
+  }
+
+  Future<void> _holes(Map<String, dynamic> holes, String done) => _run('admin_save_sheet', {'p_grades': <String, dynamic>{}, 'p_notes': <String, dynamic>{}, 'p_holes': holes}, done);
+
+  Widget _total() {
+    final holes = _saved['holes'] as Map? ?? const {};
+    const line = TextStyle(fontSize: 16);
+    return _Box(
+      child: Column(children: [
+        if (holes.isNotEmpty) ...[
+          Row(children: [const Expanded(child: Text('Grades', style: line)), Text(gradeText(gradesTotal(_saved)), style: line.copyWith(fontWeight: FontWeight.w700))]),
+          for (final e in holes.entries)
+            Padding(
+              padding: EdgeInsets.only(top: sheet.admin ? 0 : 10),
+              child: Row(children: [
+                const Expanded(child: Text('Hole', style: line)),
+                if (sheet.admin) TextButton(onPressed: _busy ? null : () => _repair('${e.key}', e.value['points'] as int), child: const Text('Remove')),
+                const SizedBox(width: 8),
+                Text('−${e.value['points']}', style: line.copyWith(fontWeight: FontWeight.w700, color: warn)),
+              ]),
+            ),
+          const Divider(color: cardLine, height: 24),
+        ],
+        Row(children: [
+          Expanded(child: Text('Lecture total', style: title(17))),
+          Text(gradeText(pointsIn({'$_lecture': _saved})), style: title(26, gold)),
+        ]),
+      ]),
+    );
+  }
+
+  Future<void> _repair(String id, int points) async {
+    if (!await confirm(context, 'Remove this hole?', 'The student gets the $points points back.', 'Remove')) return;
+    await _holes({id: null}, 'Hole removed');
+  }
 
   Widget _banner() {
     final text = _pending
@@ -335,6 +391,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
     );
   }
 
+  /// The same rows with room to type.
   Widget _table() => _Box(
     padding: EdgeInsets.zero,
     child: Column(children: [
@@ -349,19 +406,10 @@ class _LectureScreenState extends RecordState<LectureScreen> {
         if (i > 0) const Divider(color: cardLine, height: 1),
         Padding(padding: const EdgeInsets.fromLTRB(16, 13, 16, 13), child: _row(a)),
       ],
-      if (!_editing)
-        Container(
-          color: const Color(0xFF3A1D29), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(children: [
-            Expanded(child: Text('Lecture total', style: title(17))),
-            Text(gradeText(pointsIn({'$_lecture': _saved})), style: title(26, gold)),
-          ]),
-        ),
     ]),
   );
 
   Widget _row(Activity a) {
-    final change = _pending ? _change!['grades'] as Map : const {}, changed = change.containsKey(a.key);
     final note = _savedNotes[a.key] as String?;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
@@ -374,24 +422,16 @@ class _LectureScreenState extends RecordState<LectureScreen> {
           ]),
         ),
         const SizedBox(width: 10),
-        if (_editing)
-          SizedBox(
-            width: 92,
-            child: TextField(
-              controller: _grades[a.key], textAlign: TextAlign.center, style: inputStyle.copyWith(fontWeight: FontWeight.w700),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true), textInputAction: TextInputAction.next, maxLength: 6,
-              decoration: InputDecoration(counterText: '', hintText: '–', isDense: true, semanticCounterText: '${a.name} grade'),
-            ),
-          )
-        else ...[
-          Text(gradeText(_savedGrades[a.key]), style: title(changed ? 17 : 24, changed ? soft : cream)),
-          if (changed) ...[
-            const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward, size: 16, color: soft)),
-            Text(gradeText(change[a.key]), style: title(24, gold)),
-          ],
-        ],
+        SizedBox(
+          width: 92,
+          child: TextField(
+            controller: _grades[a.key], textAlign: TextAlign.center, style: inputStyle.copyWith(fontWeight: FontWeight.w700),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true), textInputAction: TextInputAction.next, maxLength: 6,
+            decoration: InputDecoration(counterText: '', hintText: '–', isDense: true, semanticCounterText: '${a.name} grade'),
+          ),
+        ),
       ]),
-      if (_editing && sheet.admin)
+      if (sheet.admin)
         Padding(
           padding: const EdgeInsets.only(top: 10),
           child: TextField(
@@ -409,7 +449,15 @@ class _LectureScreenState extends RecordState<LectureScreen> {
 
   Widget? _bottom() {
     if (sheet.closed && !sheet.admin) return null;
-    if (!_editing) return FilledButton(onPressed: _busy ? null : _edit, child: Text(sheet.admin ? 'Edit grades and notes' : 'Edit grades'));
+    if (!_editing && !sheet.admin) return FilledButton(onPressed: _busy ? null : _edit, child: const Text('Edit grades'));
+    if (!_editing) {
+      final waiting = _busy || _fresh != null;
+      return Row(children: [
+        Expanded(child: OutlinedButton(onPressed: waiting ? null : _makeHole, child: const Text('Make a hole'))),
+        const SizedBox(width: 10),
+        Expanded(child: FilledButton(onPressed: waiting ? null : _edit, child: const FittedBox(child: Text('Edit grades')))),
+      ]);
+    }
     return Row(children: [
       Expanded(child: OutlinedButton(onPressed: _busy ? null : () => setState(() { _editing = false; error = null; }), child: const Text('Cancel'))),
       const SizedBox(width: 10),
