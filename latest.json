@@ -1,7 +1,7 @@
 {
- "version_code": 16,
- "version_name": "1.1.4",
- "notes": "A progress circle in every level, with your lectures under it.",
- "sha256": "a027fcafb4c0f0d943efe75d148e5fc4a18d1e8553084a46aef30650d7e0500c",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.4.apk"
+ "version_code": 17,
+ "version_name": "1.1.5",
+ "notes": "Ranking with gold, silver and bronze crowns in every level, and a new look.",
+ "sha256": "adb52407df62654893f530d51a503cd06dd18bd99a31ae712f21496d312461a9",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.5.apk"
 }
