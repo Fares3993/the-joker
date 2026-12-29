@@ -166,11 +166,21 @@ class FirebaseBackend implements Backend {
       case 'sheet':
         return _sheet(uid!, p['p_level']);
       case 'lecture':
-        return await _get('content', '${p['p_level']}/lectures/${p['p_lecture']}') ?? <String, dynamic>{};
-      case 'admin_save_video' || 'admin_delete_video':
-        return _doc('content', '${p['p_level']}/lectures/${p['p_lecture']}').set({
-          'videos': {p['p_id']: fn == 'admin_delete_video' ? FieldValue.delete() : {'title': p['p_title'], 'youtube': p['p_youtube']}},
-        }, SetOptions(merge: true));
+        return (await _lecture(p).get(_online)).data() ?? <String, dynamic>{};
+      // 'videos' held YouTube links in 1.1.6; nothing reads it now.
+      case 'admin_save_scene':
+        return _lecture(p).set({'scenes': {p['p_id']: p['p_scene']}, 'videos': FieldValue.delete()}, SetOptions(merge: true));
+      case 'admin_delete_scene':
+        final b = _db.batch()..set(_lecture(p), {'scenes': {p['p_id']: FieldValue.delete()}}, SetOptions(merge: true));
+        for (var i = 0; i < p['p_parts']; i++) {
+          b.delete(_media({...p, 'p_part': i}));
+        }
+        return b.commit();
+      case 'admin_add_media':
+        return _media(p).set({'bytes': Blob(p['p_bytes'])}).timeout(const Duration(minutes: 2));
+      case 'media':
+        final part = (await _media(p).get(_online).timeout(const Duration(minutes: 1))).data();
+        return ((part ?? (throw Exception('no_media')))['bytes'] as Blob).bytes;
       case 'admin_save_sheet':
         return _rank(uid!, p['p_level'], await _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes'])));
       case 'ranking':
@@ -239,6 +249,11 @@ class FirebaseBackend implements Backend {
   }
 
   // ---------- course and grades ----------
+
+  DocumentReference<_Doc> _lecture(_Doc p) => _doc('content', '${p['p_level']}/lectures/${p['p_lecture']}');
+
+  /// One piece of a video. A document holds 1 MB at most.
+  DocumentReference<_Doc> _media(_Doc p) => _doc('content', '${p['p_level']}/media/${p['p_id']}_${p['p_part']}');
 
   Future<_Doc> _course() async {
     try {

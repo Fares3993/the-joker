@@ -25,6 +25,7 @@ class FakeBackend implements Backend {
   /// Lectures by '{uid}_{level}', and suggested grades.
   final sheets = <String, Map<String, dynamic>>{};
   final changes = <Map<String, dynamic>>[];
+  final media = <String, dynamic>{};
   final lectures = <String, Map<String, dynamic>>{};
   final ranks = <int, List<Map<String, dynamic>>>{};
   final _celebrated = <int>{};
@@ -128,8 +129,12 @@ class FakeBackend implements Backend {
         course = withLectures(course ?? defaultCourse(), p['p_level'], p['p_count']);
       case 'lecture':
         return lectures['${p['p_level']} ${p['p_lecture']}'] ?? <String, dynamic>{};
-      case 'admin_save_video' || 'admin_delete_video':
-        mergeVideo(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_video' ? {'title': p['p_title'], 'youtube': p['p_youtube']} : null);
+      case 'admin_add_media':
+        media['${p['p_id']}_${p['p_part']}'] = p['p_bytes'];
+      case 'media':
+        return media['${p['p_id']}_${p['p_part']}'];
+      case 'admin_save_scene' || 'admin_delete_scene':
+        mergeScene(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_scene' ? p['p_scene'] : null);
       case 'ranking':
         return ranks[p['p_level']] ?? [];
       case 'sheet':

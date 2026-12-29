@@ -46,6 +46,14 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // Compressed, or the speech engine would double the download for every student.
+            useLegacyPackaging = true
+            excludes += "**/libsherpa-onnx-cxx-api.so"
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
@@ -66,8 +74,17 @@ flutter {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    // Same version as video_player_android.
+    implementation("androidx.media3:media3-common:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
+    implementation("androidx.media3:media3-transformer:1.9.2")
     // Same versions as google_sign_in_android.
     implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
+}
+
+// Phones are ARM. Without this, plugins add 12 MB for Intel ones, where the app cannot start anyway.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.add("lib/x86_64/**") }
 }

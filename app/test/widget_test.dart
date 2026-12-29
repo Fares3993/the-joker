@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,8 +17,11 @@ import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
 import 'package:the_joker/performance.dart';
+import 'package:the_joker/scene.dart';
+import 'package:the_joker/script.dart';
 import 'package:the_joker/student.dart';
 import 'package:the_joker/theme.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'fake_backend.dart';
 
@@ -81,6 +87,67 @@ const _ranking = [
   {'user_id': 'e', 'name': 'Laila Hany Fouad', 'student_no': 1005, 'points': 30.5},
   {'user_id': 'f', 'name': 'Karim Adel Salah', 'student_no': 1006, 'points': 12},
 ];
+
+List<Word> _words(String text, List<int> at, int end) {
+  final w = text.split(' ');
+  return [for (var i = 0; i < w.length; i++) Word(w[i], at[i], i + 1 < w.length ? at[i + 1] : end)];
+}
+
+final _said = [
+  Line(0, _words('Hello, Jane.', [100, 500], 900)),
+  Line(1, _words('Hello, Chris. How are you?', [1000, 1300, 1700, 1900, 2050], 2400)),
+  Line(0, _words("I'm fine. And you? Very well.", [2500, 2800, 3300, 3500, 4000, 4300], 4800)),
+];
+
+/// Five seconds of video that only knows where it is.
+class FakeVideo extends VideoPlayerPlatform {
+  int at = 0;
+  double volume = 1;
+  bool playing = false;
+  final quiet = <int>[];
+  Timer? _timer;
+  final _events = StreamController<VideoEvent>();
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => (_events..add(VideoEvent(eventType: VideoEventType.initialized, duration: const Duration(seconds: 5), size: const Size(640, 480)))).stream;
+  @override
+  Future<void> play(int playerId) async {
+    if (playing) return;
+    playing = true;
+    _timer = Timer.periodic(const Duration(milliseconds: 10), (_) {
+      at += 10;
+      if (volume == 0) quiet.add(at);
+      if (at >= 5000) {
+        pause(1);
+        _events.add(VideoEvent(eventType: VideoEventType.completed));
+      }
+    });
+  }
+
+  @override
+  Future<void> pause(int playerId) async {
+    playing = false;
+    _timer?.cancel();
+  }
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async => at = position.inMilliseconds;
+  @override
+  Future<void> setVolume(int playerId, double v) async => volume = v;
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration(milliseconds: at);
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Future<void> dispose(int playerId) async => pause(1);
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const ColoredBox(color: Color(0xFF274060));
+}
 
 void main() {
   setUp(() {
@@ -469,26 +536,49 @@ void main() {
     await shot(t, '27-lecture');
     await t.tap(find.text('Performance'));
     await settle(t);
-    expect(find.text('No videos yet. Add the first one.'), findsOneWidget);
+    expect(find.text('No videos yet. Add one from this phone, and the app writes its words.'), findsOneWidget);
+    final video = FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final file = File('${Directory.systemTemp.createTempSync().path}/v.mp4')..writeAsBytesSync(List.filled(1000 * 1024, 7));
+    addVideo = (_) async => (path: file.path, size: 1000 * 1024, picture: null, lines: _said);
     await t.tap(find.text('Add video'));
     await settle(t);
-    await t.enterText(find.byType(TextField).first, 'https://example.com/x');
-    await t.tap(find.text('Add'));
+    expect(find.text('Check the words'), findsOneWidget);
+    await shot(t, '28-check-words');
+    await t.enterText(find.widgetWithText(TextField, 'Hello, Jane.'), 'Hello, Jean.');
+    await t.enterText(find.widgetWithText(TextField, 'Jane and Chris'), 'Jean and Chris');
+    await t.enterText(find.widgetWithText(TextField, 'Person 1'), 'Jean');
+    await t.enterText(find.widgetWithText(TextField, 'Person 2'), 'Chris');
     await settle(t);
-    expect(find.textContaining('not a YouTube video link'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'https://youtu.be/jNQXAC9IVRw?si=abc');
-    await t.enterText(find.byType(TextField).last, 'At the airport');
+    await t.drag(find.byType(ListView).last, const Offset(0, -420));
     await settle(t);
-    await shot(t, '28-add-video');
-    await t.tap(find.text('Add'));
+    // The third line has both people in it: cut it, and the second half is the other one's.
+    await t.enterText(find.widgetWithText(TextField, "I'm fine. And you? Very well."), "I'm fine. And you?\nVery well.");
     await settle(t);
-    expect(b.lectures['1 1']!['videos'].values.single, {'title': 'At the airport', 'youtube': 'jNQXAC9IVRw'});
+    await t.drag(find.byType(ListView).last, const Offset(0, -300));
+    await settle(t);
+    expect(find.widgetWithText(TextField, 'Very well.'), findsOneWidget);
+    final names = find.widgetWithIcon(TextButton, Icons.swap_horiz);
+    await t.ensureVisible(names.last);
+    await t.tap(names.last);
+    await settle(t);
+    await t.tap(find.text('Save for students'));
+    for (var i = 0; i < 20; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20))); // reads a real file
+      await t.pump();
+    }
+    await settle(t);
+    final scene = b.lectures['1 1']!['scenes'].values.single as Map;
+    expect([scene['title'], scene['names'], scene['parts'], scene['size']], ['Jean and Chris', ['Jean', 'Chris'], 2, 1000 * 1024]);
+    expect([for (final l in scene['lines']) (l['who'], l['text'])], [(0, 'Hello, Jean.'), (1, 'Hello, Chris. How are you?'), (0, "I'm fine. And you?"), (1, 'Very well.')]);
+    expect(scene['lines'][3]['start'], [4000, 4300], reason: 'words keep their times');
+    expect(b.media.values.map((v) => v.length), [900 * 1024, 100 * 1024]);
     await shot(t, '29-performance');
-    await t.tap(find.byTooltip('Remove At the airport'));
+    await t.tap(find.byTooltip('Remove Jean and Chris'));
     await settle(t);
     await t.tap(find.text('Remove'));
     await settle(t);
-    expect(b.lectures['1 1']!['videos'], isEmpty);
+    expect(b.lectures['1 1']!['scenes'], isEmpty);
     await t.tap(find.byType(BackButton));
     await settle(t);
     await t.tap(find.byType(BackButton));
@@ -551,7 +641,7 @@ void main() {
     });
     await settle(t);
     await shot(t, '20-home-points');
-    b.lectures['1 1'] = {'videos': <String, dynamic>{'5': {'title': 'At the airport', 'youtube': 'jNQXAC9IVRw'}}};
+    b.lectures['1 1'] = {'scenes': <String, dynamic>{'5': {'title': 'Jean and Chris', 'names': ['Jean', 'Chris'], 'parts': 1, 'size': 1, 'lines': [for (final l in _said.take(2)) l.toMap(), {'who': 0, 'text': "I'm fine. And you?", 'start': [2500, 2800, 3300, 3500], 'end': [2800, 3200, 3500, 3900]}, {'who': 1, 'text': 'Very well.', 'start': [4000, 4300], 'end': [4300, 4800]}]}}};
     b.course = withLectures(b.course!, 1, 1);
     await t.tap(find.text('Roots'));
     await settle(t);
@@ -559,9 +649,67 @@ void main() {
     await settle(t);
     await t.tap(find.text('Performance'));
     await settle(t);
-    expect(find.text('At the airport'), findsOneWidget);
     expect(find.text('Add video'), findsNothing, reason: 'only admins add videos');
-    for (var i = 0; i < 3; i++) {
+    final video = FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    sceneFile = (_, _, _, _, _) async => '/video.mp4';
+    await t.tap(find.text('Jean and Chris'));
+    await settle(t);
+    Color? lit(String word) => (t.widget<Container>(find.ancestor(of: find.text(word), matching: find.byType(Container)).first).decoration as BoxDecoration).color;
+    Future<void> until(int ms) async {
+      for (var i = 0; i < 400 && video.at < ms; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      await t.pump(const Duration(milliseconds: 20));
+    }
+
+    await t.tap(find.byTooltip('Play'));
+    await until(700);
+    expect(lit('Jane.'), voiceColors[0], reason: 'the word being said is lit');
+    await until(1500);
+    expect(lit('Jane.'), null);
+    expect(lit('Chris.'), voiceColors[1]);
+    await shot(t, '30-scene');
+    await until(4900);
+    expect(video.quiet, isEmpty, reason: 'just watching: always sound');
+
+    // Being Chris: his lines are silent and get extra time, Jean's are heard.
+    await t.tap(find.text('Be Chris'));
+    await t.pump(const Duration(milliseconds: 20));
+    await until(600);
+    expect(video.volume, 1);
+    await until(1500);
+    expect(video.volume, 0);
+    expect(find.text('Chris: your turn'), findsOneWidget);
+    await shot(t, '31-be-chris');
+    await until(2380);
+    await t.pump(const Duration(milliseconds: 500));
+    expect(video.playing, false, reason: 'waits while the student finishes');
+    expect(find.text('Chris: your turn'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(video.playing, true);
+    await until(2900);
+    expect(video.volume, 1);
+    await until(4760);
+    for (var i = 0; i < 100; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byTooltip('Play'), findsOneWidget, reason: 'over, and not started again');
+    expect(video.playing, false);
+
+    // One word, with its sound, and nothing after it.
+    await t.ensureVisible(find.text('fine.'));
+    await t.tap(find.text('fine.'));
+    await t.pump(const Duration(milliseconds: 20));
+    expect((video.playing, video.volume), (true, 1.0));
+    expect(video.at, inInclusiveRange(2750, 2900));
+    for (var i = 0; i < 40; i++) {
+      await t.pump(const Duration(milliseconds: 25));
+    }
+    expect(video.playing, false);
+    expect(video.at, inInclusiveRange(3150, 3400));
+    for (var i = 0; i < 4; i++) {
       await t.tap(find.byType(BackButton));
       await settle(t);
     }
@@ -719,13 +867,40 @@ void main() {
     app.close();
   });
 
-  test('YouTube links', () {
-    for (final l in ['https://youtu.be/jNQXAC9IVRw', ' https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s ', 'https://m.youtube.com/watch?app=desktop&v=jNQXAC9IVRw', 'youtube.com/shorts/jNQXAC9IVRw?feature=share', 'https://www.youtube.com/live/jNQXAC9IVRw', 'https://www.youtube.com/embed/jNQXAC9IVRw']) {
-      expect(youtubeId(l), 'jNQXAC9IVRw', reason: l);
+  test('words of a video', () {
+    final said = sentences([' He', 'll', 'o', ',', ' J', 'ane', '.', ' How', ' are', ' you', '?', ' I', "'", 'm', ' f', 'ine'], [.16, .24, .4, .48, .56, .72, 1.04, 1.3, 1.5, 1.7, 2.0, 3.0, 3.1, 3.15, 3.3, 3.4], 5);
+    expect([for (final s in said) s.map((w) => w.text).join(' ')], ['Hello, Jane.', 'How are you?', "I'm fine"]);
+    expect((said[0][0].start, said[0][1].start, said[2][1].end), (60, 460, 3720));
+    for (final s in said) {
+      for (final (i, w) in s.indexed) {
+        expect(w.end > w.start && (i == 0 || w.start >= s[i - 1].end), true);
+      }
     }
-    for (final l in ['', 'jNQXAC9IVRw', 'https://example.com/watch?v=jNQXAC9IVRw', 'https://youtu.be/short', 'https://www.youtube.com/@channel', 'https://youtu.be/jNQXAC9IVRwXX']) {
-      expect(youtubeId(l), null, reason: l);
+    final line = Line(0, said[1]);
+    List<(String, int)> of(String text) => [for (final w in retext(line, text)!.words) (w.text, w.start)];
+    expect(of('Who are you?'), [('Who', 1200), ('are', 1400), ('you?', 1600)], reason: 'as many words: same times');
+    expect(of('How are you today?').take(3), [('How', 1200), ('are', 1400), ('you', 1600)]);
+    expect(of('are you?'), [('are', 1400), ('you?', 1600)]);
+    expect(retext(line, 'So how on earth are you?')!.words.every((w) => w.start >= line.start && w.end <= line.end), true);
+    expect(retext(line, '  '), null);
+    expect(Line.fromMap(line.toMap()).toMap(), line.toMap());
+    // Two voices, turn by turn, then one alone.
+    const a = [1.0, 0.0], b = [0.0, 1.0], nearA = [.9, .436];
+    expect(twoVoices([a, b, nearA, b, a], [1, 1, 1, 1, 1]), [0, 1, 0, 1, 0]);
+    expect(twoVoices([a, nearA, a], [1, 1, 1]), [0, 0, 0]);
+    expect(twoVoices([], []), isEmpty);
+    // Sound keeps its pitch and length at another rate.
+    final tone = Int16List.fromList([for (var i = 0; i < 44100; i++) (sin(2 * pi * 440 * i / 44100) * 16000).round()]);
+    final less = to16k(tone, 44100);
+    expect(less.length, 16000);
+    var off = 0.0;
+    for (var i = 200; i < 15800; i++) {
+      off = max(off, (less[i] - sin(2 * pi * 440 * i / 16000) * 16000 / 32768).abs());
     }
+    expect(off, lessThan(.03));
+    expect(quietCuts(Float32List(16000 * 10)), [0, 160000]);
+    final cuts = quietCuts(Float32List(16000 * 100));
+    expect([for (var i = 1; i < cuts.length; i++) cuts[i] - cuts[i - 1]].every((n) => n > 0 && n <= 30 * 16000), true);
   });
 
   test('videos changed without internet are kept and sent later', () async {
@@ -735,12 +910,12 @@ void main() {
     const where = {'p_level': 1, 'p_lecture': 1};
     await app.call('lecture', where);
     b.up = false;
-    await app.call('admin_save_video', {...where, 'p_id': '7', 'p_title': 'A', 'p_youtube': 'jNQXAC9IVRw'});
-    expect((await app.call('lecture', where))['videos']['7']['title'], 'A');
+    await app.call('admin_save_scene', {...where, 'p_id': '7', 'p_scene': {'title': 'A'}});
+    expect((await app.call('lecture', where))['scenes']['7']['title'], 'A');
     expect(b.lectures, isEmpty);
     b.up = true;
     await Future<void>.delayed(const Duration(milliseconds: 5500));
-    expect(b.lectures['1 1']!['videos']['7']['title'], 'A');
+    expect(b.lectures['1 1']!['scenes']['7']['title'], 'A');
     app.close();
   });
 

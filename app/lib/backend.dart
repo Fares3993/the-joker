@@ -68,6 +68,18 @@ class Device {
     }
   }
 
+  /// Writes a small copy of a video.
+  static Future<void> shrinkVideo(String from, String to) => _channel.invokeMethod<void>('shrinkVideo', {'from': from, 'to': to});
+
+  /// Writes the sound of a video, 16 bit and one channel. Gives its rate, or null without sound.
+  static Future<int?> readSound(String from, String to) => _channel.invokeMethod<int>('readSound', {'from': from, 'to': to});
+
+  /// The length of a video in milliseconds, and a small picture from it.
+  static Future<({int length, Uint8List? picture})> poster(String path) async {
+    final m = (await _channel.invokeMapMethod<String, dynamic>('poster', path))!;
+    return (length: m['length'] as int, picture: m['picture'] as Uint8List?);
+  }
+
   /// Screenshots start blocked natively; only admins, and students they allow, get them.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 
@@ -91,6 +103,7 @@ String errorText(Object e) {
     'not_admin': 'You are no longer an admin.',
     'not_owner': 'Only the main admin can do this.',
     'not_found': 'This account no longer exists.',
+    'no_media': 'This video is no longer here. Go back and open the lecture again.',
     'old_version': 'This version is not newer than the last one you published.',
   };
   for (final k in known.entries) {

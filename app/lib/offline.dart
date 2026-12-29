@@ -32,7 +32,7 @@ class OfflineBackend implements Backend {
   /// Safe to send later. Entering a code is not: it would have expired by then.
   static const _later = {
     'register_name', 'admin_decide', 'admin_delete_user', 'admin_block_user', 'admin_unblock', 'admin_set_screenshots', 'admin_set_levels',
-    'admin_set_course', 'admin_set_lectures', 'admin_save_sheet', 'admin_save_video', 'admin_delete_video', 'admin_decide_grades', 'suggest_grades', 'withdraw_grades',
+    'admin_set_course', 'admin_set_lectures', 'admin_save_sheet', 'admin_save_scene', 'admin_delete_scene', 'admin_decide_grades', 'suggest_grades', 'withdraw_grades',
     'admin_set_mandatory', 'admin_set_period', 'owner_add_admin', 'owner_remove_admin',
   };
   static const _reads = {
@@ -271,8 +271,8 @@ class OfflineBackend implements Backend {
           d['course'] = withLectures(d['course'], p['p_level'], p['p_count']);
         case ('sheet', 'admin_set_lectures'):
           if (p['p_level'] == asked['p_level']) d['count'] = p['p_count'];
-        case ('lecture', 'admin_save_video' || 'admin_delete_video') when p['p_level'] == asked['p_level'] && p['p_lecture'] == asked['p_lecture']:
-          mergeVideo(d, p['p_id'], op['fn'] == 'admin_save_video' ? {'title': p['p_title'], 'youtube': p['p_youtube']} : null);
+        case ('lecture', 'admin_save_scene' || 'admin_delete_scene') when p['p_level'] == asked['p_level'] && p['p_lecture'] == asked['p_lecture']:
+          mergeScene(d, p['p_id'], op['fn'] == 'admin_save_scene' ? _copy(p['p_scene']) : null);
         case ('admin_requests', 'admin_decide_grades'):
           (d['grades'] as List?)?.removeWhere((g) => g['user_id'] == uid && g['level'] == p['p_level'] && g['lecture'] == p['p_lecture']);
         case ('sheet', _) when uid == asked['p_user_id'] && p['p_level'] == asked['p_level']:

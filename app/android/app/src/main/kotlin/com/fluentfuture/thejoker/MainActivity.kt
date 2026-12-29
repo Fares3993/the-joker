@@ -48,6 +48,9 @@ class MainActivity : FlutterActivity() {
                         }
                         "pickGoogleAccount" -> pickGoogleAccount(result)
                         "install" -> result.success(install(call.arguments as String))
+                        "shrinkVideo" -> Videos.shrink(this, call.argument("from")!!, call.argument("to")!!, result)
+                        "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)
+                        "poster" -> Videos.poster(this, call.arguments as String, result)
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
