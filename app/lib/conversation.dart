@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'backend.dart';
+import 'cartoon.dart';
 import 'course.dart';
 import 'listen.dart';
 import 'scene.dart';
@@ -109,18 +110,18 @@ class _Problem implements Exception {
   final String text;
 }
 
-/// The performance part of one lecture: its scenes. Admins ([edit]) add and remove them here.
-class PerformanceScreen extends StatefulWidget {
-  const PerformanceScreen(this.api, this.level, this.lecture, {super.key, this.edit = false});
+/// The conversation part of one lecture: its scenes. Admins ([edit]) add and remove them here.
+class ConversationScreen extends StatefulWidget {
+  const ConversationScreen(this.api, this.level, this.lecture, {super.key, this.edit = false});
   final Backend api;
   final Level level;
   final int lecture;
   final bool edit;
   @override
-  State<PerformanceScreen> createState() => _PerformanceScreenState();
+  State<ConversationScreen> createState() => _ConversationScreenState();
 }
 
-class _PerformanceScreenState extends State<PerformanceScreen> {
+class _ConversationScreenState extends State<ConversationScreen> {
   /// By ID, which is the time it was added.
   List<(String, Map)>? _scenes;
   String? _error;
@@ -158,14 +159,14 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     }
   }
 
-  static Map<String, dynamic> _words(Draft d) => {'title': d.title, 'names': d.names, 'lines': [for (final l in d.lines) l.toMap()]};
+  static Map<String, dynamic> _words(Draft d) => {'title': d.title, 'names': d.names, 'cartoon': d.cartoon, 'lines': [for (final l in d.lines) l.toMap()]};
 
   Future<void> _add() => _do(() async {
     final made = await addVideo(context);
     if (made == null || !mounted) return;
     final id = '${DateTime.now().millisecondsSinceEpoch}', parts = (made.size / _partSize).ceil();
     await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => SceneEditor(
-      made.path, (title: '', names: ['', ''], lines: made.lines),
+      made.path, (title: '', names: ['', ''], lines: made.lines, cartoon: null),
       save: (d, progress) async {
         final file = await File(made.path).open();
         try {
@@ -188,7 +189,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     final path = await sceneFile(api, widget.level.id, id, s, (_) {});
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => SceneEditor(
-      path, (title: '${s['title']}', names: [for (final n in s['names'] as List) '$n'], lines: [for (final l in s['lines'] as List) Line.fromMap(l as Map)]),
+      path, (title: '${s['title']}', names: [for (final n in s['names'] as List) '$n'], lines: [for (final l in s['lines'] as List) Line.fromMap(l as Map)], cartoon: cartoonOf(s)),
       save: (d, _) async => api.call('admin_save_scene', {..._where, 'p_id': id, 'p_scene': {...Map<String, dynamic>.from(s), ..._words(d)}}),
     )));
   });
@@ -205,7 +206,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24), children: [
-          StageTop('Performance', above: 'Level ${widget.level.number}: ${widget.level.name}, lecture ${widget.lecture}', back: true),
+          StageTop('Conversation', above: 'Level ${widget.level.number}: ${widget.level.name}, lecture ${widget.lecture}', back: true),
           const SizedBox(height: 14),
           if (_error != null) Padding(
             padding: const EdgeInsets.all(20),
@@ -234,7 +235,8 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           aspectRatio: 16 / 9,
           child: Stack(fit: StackFit.expand, children: [
             const ColoredBox(color: Color(0xFF3D1220)),
-            if (s['picture'] != null) Image.memory(base64Decode(s['picture']), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox()),
+            if (cartoonOf(s) case final people?) FittedBox(fit: BoxFit.cover, child: SizedBox(width: 480, height: 300, child: TickerMode(enabled: false, child: Cartoon(people: people, lines: () => const [], now: () => null))))
+            else if (s['picture'] != null) Image.memory(base64Decode(s['picture']), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox()),
             const Center(child: CircleAvatar(radius: 30, backgroundColor: gold, child: Icon(Icons.play_arrow_rounded, color: ink, size: 40))),
           ]),
         ),

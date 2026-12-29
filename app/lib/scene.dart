@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
 import 'backend.dart';
+import 'cartoon.dart';
 import 'script.dart';
 import 'theme.dart';
 
@@ -58,8 +59,8 @@ class ScenePlayer extends ChangeNotifier {
   /// Whose words the student says: 0, 1, or null to just watch.
   int? me;
 
-  /// Room to finish a line before the other person answers.
-  bool extraTime = true;
+  /// Whether the other person waits a little after the student's line.
+  bool extraTime = false;
 
   bool playing = false;
   int _seen = -1, _clipEnd = -1, _done = -1;
@@ -86,15 +87,11 @@ class ScenePlayer extends ChangeNotifier {
 
   int _room(Line l) => extraTime ? 600 + (l.end - l.start) : 0;
 
-  /// The line now, and how far into it in its own time. In the student's line this runs slower,
-  /// over the line and the room after it.
+  /// The line now, and where in it. While the other person waits, all of it is said.
   (int, int) get now {
     final at = position, i = _line(at);
     if (i < 0) return (-1, at);
-    final l = _lines()[i];
-    if (clip || l.who != me || (i <= _done && !holding)) return (i, at);
-    final spent = min(at, l.end) - l.start + _holding, all = l.end - l.start + _room(l);
-    return (i, l.start + (l.end - l.start) * spent ~/ max(1, all));
+    return (i, holding ? _lines()[i].end + 200 : at);
   }
 
   bool get myTurn {
@@ -227,6 +224,25 @@ class ScenePlayer extends ChangeNotifier {
   }
 }
 
+/// The two cartoon people of a scene, or null when its own video is shown.
+List<int>? cartoonOf(Map scene) => (scene['cartoon'] as List?)?.cast<int>();
+
+/// What is seen of a scene: its video, or cartoon people saying the same words.
+class SceneStage extends StatelessWidget {
+  const SceneStage(this.player, this.cartoon, this.lines, {super.key, this.height = 250});
+  final ScenePlayer player;
+  final List<int>? cartoon;
+  final List<Line> Function() lines;
+  final double height;
+  @override
+  Widget build(BuildContext context) => cartoon == null
+      ? SceneVideo(player, height: height)
+      : ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: height),
+          child: Center(heightFactor: 1, child: Cartoon(people: cartoon!, lines: lines, now: () => player.playing && !player.holding ? player.position : null)),
+        );
+}
+
 class SceneVideo extends StatelessWidget {
   const SceneVideo(this.player, {super.key, this.height = 250});
   final ScenePlayer player;
@@ -318,7 +334,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
               CircularProgressIndicator(value: _part == 0 ? null : _part), const SizedBox(height: 18), const Text('Getting the video. Next time it opens without internet.'),
             ]))
           : ListenableBuilder(listenable: p, builder: (_, _) => Column(children: [
-              SceneVideo(p, height: MediaQuery.sizeOf(context).height * .32),
+              SceneStage(p, cartoonOf(widget.scene), () => lines, height: MediaQuery.sizeOf(context).height * .34),
               Expanded(child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                 child: Column(children: [
@@ -433,7 +449,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
 }
 
 /// What an admin checks before students see a scene.
-typedef Draft = ({String title, List<String> names, List<Line> lines});
+typedef Draft = ({String title, List<String> names, List<Line> lines, List<int>? cartoon});
 
 class SceneEditor extends StatefulWidget {
   const SceneEditor(this.path, this.draft, {super.key, required this.save});
@@ -451,6 +467,8 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   late final _names = [for (final n in widget.draft.names) TextEditingController(text: n)];
   late final List<(Line, TextEditingController)> _rows = [for (final l in widget.draft.lines) (l, TextEditingController(text: l.text))];
   final _old = <TextEditingController>[];
+  late bool _drawn = widget.draft.cartoon != null;
+  late final List<int> _people = [...widget.draft.cartoon ?? const [0, 1]];
   late final _player = ScenePlayer(widget.path, this, () => const []);
   double? _part;
   String? _error;
@@ -499,7 +517,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
     setState(() { _part = 0; _error = null; });
     try {
       await widget.save(
-        (title: _title.text.trim().isEmpty ? 'Video' : _title.text.trim(), names: [_name(0), _name(1)], lines: lines),
+        (title: _title.text.trim().isEmpty ? 'Video' : _title.text.trim(), names: [_name(0), _name(1)], lines: lines, cartoon: _drawn ? _people : null),
         (p) { if (mounted) setState(() => _part = p); },
       );
       if (mounted) Navigator.pop(context, true);
@@ -519,7 +537,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
     child: Scaffold(
       appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Check the words', style: title(22))),
       body: Column(children: [
-        SceneVideo(_player, height: MediaQuery.sizeOf(context).height * .24),
+        SceneStage(_player, _drawn ? [..._people] : null, () => [for (final r in _rows) r.$1], height: MediaQuery.sizeOf(context).height * .24),
         Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 18, 16, 24), children: [
           const Text('Title'),
           const SizedBox(height: 8),
@@ -535,6 +553,37 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
               ])),
             ],
           ]),
+          const SizedBox(height: 22),
+          Text('Picture', style: title(22)),
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('Real video')),
+              ButtonSegment(value: true, label: Text('Cartoon')),
+            ],
+            selected: {_drawn},
+            onSelectionChanged: (v) => setState(() { _changed = true; _drawn = v.first; }),
+          ),
+          if (_drawn) for (final who in [0, 1]) ...[
+            const SizedBox(height: 14),
+            Text('${_name(who)} looks like', style: TextStyle(color: voiceColors[who])),
+            const SizedBox(height: 8),
+            Wrap(spacing: 2, runSpacing: 6, children: [
+              for (var i = 0; i < looks.length; i++)
+                Semantics(
+                  button: true, selected: _people[who] == i, label: '${_name(who)}, look ${i + 1}',
+                  child: GestureDetector(
+                    onTap: () => setState(() { _changed = true; _people[who] = i; }),
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 3, color: _people[who] == i ? gold : Colors.transparent)),
+                      child: LookPicture(i, size: 44, flip: who == 1),
+                    ),
+                  ),
+                ),
+            ]),
+          ],
           const SizedBox(height: 22),
           Text('Words', style: title(22)),
           const SizedBox(height: 6),

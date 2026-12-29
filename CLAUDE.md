@@ -16,5 +16,5 @@
 - Course content belongs under `content/<level 1-12>/...` in Firestore: the rules let a student read only the levels
   an admin opened (`users/{uid}.levels`, level 1 when unset). Level names and pictures are in `app/lib/student.dart`.
 - Videos of a lecture: `lib/listen.dart` writes the words on the admin's phone (models downloaded once, addresses checked by `flutter test tool/download_check.dart`), `lib/script.dart`
-  holds the lines and their times, `lib/scene.dart` plays them. The scene is in `content/<level>/lectures/<n>` under
+  holds the lines and their times, `lib/scene.dart` plays them, with the real video or drawn people (`lib/cartoon.dart`, `cartoon` in the scene). The scene is in `content/<level>/lectures/<n>` under
   `scenes`, the video itself in 900 KB pieces in `content/<level>/media/<id>_<piece>`. The app never records the student.

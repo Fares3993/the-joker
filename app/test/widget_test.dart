@@ -16,7 +16,8 @@ import 'package:the_joker/course.dart';
 import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
-import 'package:the_joker/performance.dart';
+import 'package:the_joker/cartoon.dart';
+import 'package:the_joker/conversation.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/student.dart';
@@ -248,7 +249,8 @@ void main() {
     await t.tap(find.text('Lecture 2'));
     await settle(t);
     await shot(t, '26-lesson');
-    await t.tap(find.text('Reading'));
+    expect([for (final n in ['Speaking', 'Listening', 'Reading', 'Writing', 'Grammar']) ...find.text(n).evaluate()], isEmpty);
+    await t.tap(find.text('Conversation'));
     await settle(t);
     b.state = 'blocked';
     await t.pump(const Duration(seconds: 50));
@@ -534,7 +536,7 @@ void main() {
     await t.tap(find.text('Lecture 1'));
     await settle(t);
     await shot(t, '27-lecture');
-    await t.tap(find.text('Performance'));
+    await t.tap(find.text('Conversation'));
     await settle(t);
     expect(find.text('No videos yet. Add one from this phone, and the app writes its words.'), findsOneWidget);
     final video = FakeVideo();
@@ -545,18 +547,33 @@ void main() {
     await settle(t);
     expect(find.text('Check the words'), findsOneWidget);
     await shot(t, '28-check-words');
-    await t.enterText(find.widgetWithText(TextField, 'Hello, Jane.'), 'Hello, Jean.');
-    await t.enterText(find.widgetWithText(TextField, 'Jane and Chris'), 'Jean and Chris');
-    await t.enterText(find.widgetWithText(TextField, 'Person 1'), 'Jean');
-    await t.enterText(find.widgetWithText(TextField, 'Person 2'), 'Chris');
+    await t.tap(find.text('Cartoon'));
     await settle(t);
-    await t.drag(find.byType(ListView).last, const Offset(0, -420));
+    await t.drag(find.byType(ListView).last, const Offset(0, -240));
     await settle(t);
+    await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 3 && w.flip));
+    await settle(t);
+    await shot(t, '32-cartoon-edit');
+    await t.drag(find.byType(ListView).last, const Offset(0, -240));
+    await settle(t);
+    Future<void> to(Finder f, double dy) async {
+      await t.dragUntilVisible(f, find.byType(ListView).last, Offset(0, dy));
+      await settle(t);
+    }
+
+    Future<void> type(String field, String text, double dy) async {
+      await to(find.widgetWithText(TextField, field), dy);
+      await t.enterText(find.widgetWithText(TextField, field), text);
+      await settle(t);
+    }
+
+    await type('Hello, Jane.', 'Hello, Jean.', -80);
+    await type('Jane and Chris', 'Jean and Chris', 80);
+    await type('Person 1', 'Jean', -20);
+    await type('Person 2', 'Chris', -20);
     // The third line has both people in it: cut it, and the second half is the other one's.
-    await t.enterText(find.widgetWithText(TextField, "I'm fine. And you? Very well."), "I'm fine. And you?\nVery well.");
-    await settle(t);
-    await t.drag(find.byType(ListView).last, const Offset(0, -300));
-    await settle(t);
+    await type("I'm fine. And you? Very well.", "I'm fine. And you?\nVery well.", -80);
+    await to(find.widgetWithText(TextField, 'Very well.'), -60);
     expect(find.widgetWithText(TextField, 'Very well.'), findsOneWidget);
     final names = find.widgetWithIcon(TextButton, Icons.swap_horiz);
     await t.ensureVisible(names.last);
@@ -569,7 +586,7 @@ void main() {
     }
     await settle(t);
     final scene = b.lectures['1 1']!['scenes'].values.single as Map;
-    expect([scene['title'], scene['names'], scene['parts'], scene['size']], ['Jean and Chris', ['Jean', 'Chris'], 2, 1000 * 1024]);
+    expect([scene['title'], scene['names'], scene['parts'], scene['size'], scene['cartoon']], ['Jean and Chris', ['Jean', 'Chris'], 2, 1000 * 1024, [0, 3]]);
     expect([for (final l in scene['lines']) (l['who'], l['text'])], [(0, 'Hello, Jean.'), (1, 'Hello, Chris. How are you?'), (0, "I'm fine. And you?"), (1, 'Very well.')]);
     expect(scene['lines'][3]['start'], [4000, 4300], reason: 'words keep their times');
     expect(b.media.values.map((v) => v.length), [900 * 1024, 100 * 1024]);
@@ -641,13 +658,13 @@ void main() {
     });
     await settle(t);
     await shot(t, '20-home-points');
-    b.lectures['1 1'] = {'scenes': <String, dynamic>{'5': {'title': 'Jean and Chris', 'names': ['Jean', 'Chris'], 'parts': 1, 'size': 1, 'lines': [for (final l in _said.take(2)) l.toMap(), {'who': 0, 'text': "I'm fine. And you?", 'start': [2500, 2800, 3300, 3500], 'end': [2800, 3200, 3500, 3900]}, {'who': 1, 'text': 'Very well.', 'start': [4000, 4300], 'end': [4300, 4800]}]}}};
+    b.lectures['1 1'] = {'scenes': <String, dynamic>{'5': {'title': 'Jean and Chris', 'names': ['Jean', 'Chris'], 'cartoon': [0, 1], 'parts': 1, 'size': 1, 'lines': [for (final l in _said.take(2)) l.toMap(), {'who': 0, 'text': "I'm fine. And you?", 'start': [2500, 2800, 3300, 3500], 'end': [2800, 3200, 3500, 3900]}, {'who': 1, 'text': 'Very well.', 'start': [4000, 4300], 'end': [4300, 4800]}]}}};
     b.course = withLectures(b.course!, 1, 1);
     await t.tap(find.text('Roots'));
     await settle(t);
     await t.tap(find.text('Lecture 1'));
     await settle(t);
-    await t.tap(find.text('Performance'));
+    await t.tap(find.text('Conversation'));
     await settle(t);
     expect(find.text('Add video'), findsNothing, reason: 'only admins add videos');
     final video = FakeVideo();
@@ -673,7 +690,18 @@ void main() {
     await until(4900);
     expect(video.quiet, isEmpty, reason: 'just watching: always sound');
 
-    // Being Chris: his lines are silent and get extra time, Jean's are heard.
+    // Being Chris: his lines are silent, and move as fast as he says them in the video.
+    await t.tap(find.text('Be Chris'));
+    await t.pump(const Duration(milliseconds: 20));
+    await until(1500);
+    expect((video.volume, lit('Chris.')), (0, voiceColors[1]));
+    await until(2200);
+    expect(lit('you?'), voiceColors[1]);
+    await until(2470);
+    expect((video.playing, video.volume), (true, 1), reason: 'no waiting unless asked for');
+
+    // With extra time the video waits after his line.
+    await t.tap(find.byType(Switch));
     await t.tap(find.text('Be Chris'));
     await t.pump(const Duration(milliseconds: 20));
     await until(600);
@@ -884,6 +912,10 @@ void main() {
     expect(retext(line, 'So how on earth are you?')!.words.every((w) => w.start >= line.start && w.end <= line.end), true);
     expect(retext(line, '  '), null);
     expect(Line.fromMap(line.toMap()).toMap(), line.toMap());
+    // Cartoon mouths: open on "a", shut on "m" and before and after the word.
+    const mama = Word('Mama', 1000, 1400);
+    expect([for (final at in [990, 1010, 1150, 1210, 1350, 1400]) mouthAt(mama, at).$1], [0, 0, 1, 0, 1, 0]);
+    expect(mouthAt(const Word('so', 0, 3000), 2000).$1, 0, reason: 'a pause after a word is not part of it');
     // Two voices, turn by turn, then one alone.
     const a = [1.0, 0.0], b = [0.0, 1.0], nearA = [.9, .436];
     expect(twoVoices([a, b, nearA, b, a], [1, 1, 1, 1, 1]), [0, 1, 0, 1, 0]);

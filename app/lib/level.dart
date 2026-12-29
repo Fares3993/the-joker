@@ -5,23 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'backend.dart';
 import 'celebrate.dart';
 import 'course.dart';
-import 'performance.dart';
+import 'conversation.dart';
 import 'sheet.dart';
 import 'theme.dart';
-
-class Skill {
-  const Skill(this.name, this.icon);
-  final String name;
-  final IconData icon;
-}
-
-const skills = [
-  Skill('Speaking', Icons.sms_outlined),
-  Skill('Listening', Icons.headphones_outlined),
-  Skill('Reading', Icons.menu_book_outlined),
-  Skill('Writing', Icons.edit_outlined),
-  Skill('Grammar', Icons.article_outlined),
-];
 
 /// One level: its picture, the student's progress, then its lectures.
 class LevelScreen extends StatefulWidget {
@@ -416,9 +402,6 @@ class LessonScreen extends StatelessWidget {
   final Level level;
   final int lecture;
 
-  Widget _skill(BuildContext context, Skill s, {bool wide = false}) =>
-      _Tile(s.name, s.icon, wide: wide, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SkillScreen(level, lecture, s))));
-
   @override
   Widget build(BuildContext context) => Scaffold(
     body: ListView(
@@ -429,69 +412,41 @@ class LessonScreen extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: _Tile(
-            'Performance', Icons.theater_comedy_outlined, wide: true, special: true,
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PerformanceScreen(api, level, lecture, edit: edit))),
+            'Conversation', Icons.forum_outlined,
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit))),
           ),
         ),
-        for (var i = 0; i < skills.length; i += 2)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Row(children: [
-              Expanded(child: _skill(context, skills[i], wide: i + 1 == skills.length)),
-              if (i + 1 < skills.length) ...[const SizedBox(width: 12), Expanded(child: _skill(context, skills[i + 1]))],
-            ]),
-          ),
       ],
     ),
   );
 }
 
+/// One part of a lecture.
 class _Tile extends StatelessWidget {
-  const _Tile(this.name, this.icon, {required this.onTap, this.wide = false, this.special = false});
+  const _Tile(this.name, this.icon, {required this.onTap});
   final String name;
   final IconData icon;
   final VoidCallback onTap;
-  final bool wide, special;
 
   @override
-  Widget build(BuildContext context) {
-    final icon = Container(
-      width: 46, height: 46,
-      decoration: BoxDecoration(color: gold.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)),
-      child: Icon(this.icon, color: gold, size: 25),
-    );
-    final name = FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(this.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)));
-    return Material(
-      color: special ? wine : card, clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: special ? gold : cardLine)),
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: wide
-              ? Row(children: [icon, const SizedBox(width: 16), Expanded(child: name), Icon(Icons.chevron_right, color: special ? gold : soft)])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [icon, const SizedBox(height: 14), name]),
-        ),
+  Widget build(BuildContext context) => Material(
+    color: wine, clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: gold)),
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Container(
+            width: 46, height: 46,
+            decoration: BoxDecoration(color: gold.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)),
+            child: Icon(icon, color: gold, size: 25),
+          ),
+          const SizedBox(width: 16),
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)))),
+          const Icon(Icons.chevron_right, color: gold),
+        ]),
       ),
-    );
-  }
-}
-
-class SkillScreen extends StatelessWidget {
-  const SkillScreen(this.level, this.lecture, this.skill, {super.key});
-  final Level level;
-  final int lecture;
-  final Skill skill;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: ListView(children: [
-      StageTop(skill.name, above: 'Lecture $lecture', back: true),
-      const SizedBox(height: 60),
-      Icon(skill.icon, color: gold, size: 64),
-      const Padding(
-        padding: EdgeInsets.fromLTRB(36, 20, 36, 24),
-        child: Text('No lessons here yet. They will appear on this page as soon as your teacher adds them.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.55)),
-      ),
-    ]),
+    ),
   );
 }
