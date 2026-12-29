@@ -152,7 +152,8 @@ class FirebaseBackend implements Backend {
             b.delete(d.reference);
           }
         }
-        return b.commit();
+        await b.commit();
+        return _unrank(uid);
       case 'course':
         return _course();
       case 'admin_set_course':
@@ -165,7 +166,15 @@ class FirebaseBackend implements Backend {
       case 'sheet':
         return _sheet(uid!, p['p_level']);
       case 'admin_save_sheet':
-        return _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes']));
+        return _rank(uid!, p['p_level'], await _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes'])));
+      case 'ranking':
+        try {
+          final entries = (await _get('ranks', '${p['p_level']}'))?['entries'] as Map? ?? {};
+          return [for (final e in entries.entries) {...e.value as Map, 'user_id': e.key}];
+        } catch (e) {
+          if (!_denied(e)) rethrow;
+          return []; // rules from before there was a ranking
+        }
       case 'admin_decide_grades':
         return _decideGrades(p);
       case 'suggest_grades':
@@ -181,7 +190,8 @@ class FirebaseBackend implements Backend {
       case 'admin_set_screenshots':
         return _doc('users', uid!).update({'screenshots': p['p_allow']});
       case 'admin_block_user':
-        return _block(uid!);
+        await _block(uid!);
+        return _unrank(uid);
       case 'admin_blocks':
         final all = await _db.collection('blocks').orderBy('at', descending: true).get(_online);
         return [for (final d in all.docs) {...d.data(), 'email': d.id}];
@@ -269,7 +279,8 @@ class FirebaseBackend implements Backend {
   }
 
   /// Saves grades, and moves the student on when they reach the level's goal.
-  Future<void> _writeSheet(Transaction t, _Doc p, Map? grades, Map? notes) async {
+  /// Returns the student's line in the ranking.
+  Future<_Doc> _writeSheet(Transaction t, _Doc p, Map? grades, Map? notes) async {
     final uid = p['p_user_id'] as String, id = p['p_level'] as int, ref = _doc('sheets', '${uid}_$id');
     final old = (await t.get(ref)).data()?['lectures'] as Map? ?? {};
     final now = jsonDecode(jsonEncode(old)) as Map;
@@ -279,50 +290,125 @@ class FirebaseBackend implements Backend {
     if (!user.exists) throw Exception('not_found');
     t.set(ref, _sheetPart(p, grades, notes), SetOptions(merge: true));
     _move(t, user, (course, {id: pointsIn(old)}), (course, {id: pointsIn(now)}));
+    return _line(user.data()!, pointsIn(now));
   }
+
+  static _Doc _line(_Doc user, num points) => {'name': user['full_name'], 'student_no': user['student_no'], 'points': points};
 
   void _move(Transaction t, DocumentSnapshot<_Doc> user, (List<Level>, Map<int, num>) before, (List<Level>, Map<int, num>) after) {
     final open = openLevels(user.data()!), now = moveOn(open, before, after);
     if (!setEquals(open, now)) t.update(user.reference, {'levels': now.toList()..sort()});
   }
 
-  /// Students who already have the points a changed level now asks for get it at once.
-  Future<void> _setCourse(_Doc course) async {
-    final before = levelsOf(await _course()), after = levelsOf(course);
-    if ([...before, ...after].any((l) => l.goal != null)) {
-      final points = <String, Map<int, num>>{};
-      for (final d in (await _db.collection('sheets').get(_online)).docs) {
-        (points[d['uid']] ??= {})[d['level']] = pointsIn(d['lectures'] as Map);
+  /// The ranking is a copy students may read. If it cannot be written now, [_tidy] does it later.
+  Future<void> _rank(String uid, int level, _Doc line) async {
+    try {
+      await _doc('ranks', '$level').set({'entries': {uid: line['points'] == 0 ? FieldValue.delete() : line}}, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  Future<void> _unrank(String uid) async {
+    try {
+      for (final d in (await _db.collection('ranks').get(_online)).docs) {
+        if ((d['entries'] as Map).containsKey(uid)) await d.reference.set({'entries': {uid: FieldValue.delete()}}, SetOptions(merge: true));
       }
-      for (final e in points.entries) {
-        // Nothing changes for most students, whatever they have open.
-        final some = {for (final l in [...before, ...after]) l.id};
-        if (setEquals(moveOn(some, (before, e.value), (after, e.value)), some) && moveOn({}, (before, e.value), (after, e.value)).isEmpty) continue;
+    } catch (_) {}
+  }
+
+  /// Every student's points, by level ID.
+  Future<Map<String, Map<int, num>>> _allPoints() async {
+    final points = <String, Map<int, num>>{};
+    for (final d in (await _db.collection('sheets').get(_online)).docs) {
+      (points[d['uid']] ??= {})[d['level']] = pointsIn(d['lectures'] as Map);
+    }
+    return points;
+  }
+
+  /// Moves on the students a changed course now lets pass. [settled] is false once: the first
+  /// time, everyone counts, also those who reached a goal before levels closed by themselves.
+  Future<void> _moveAll(List<Level> before, List<Level> after, Map<String, Map<int, num>> points, bool settled) async {
+    if (![...before, ...after].any((l) => l.goal != null)) return;
+    for (final e in points.entries) {
+      final was = (before, settled ? e.value : const <int, num>{}), now = (after, e.value);
+      // Nothing changes for most students, whatever they have open.
+      final some = {for (final l in [...before, ...after]) l.id};
+      if (setEquals(moveOn(some, was, now), some) && moveOn({}, was, now).isEmpty) continue;
+      await _db.runTransaction((t) async {
+        final user = await t.get(_doc('users', e.key));
+        if (user.exists) _move(t, user, was, now);
+      });
+    }
+  }
+
+  Future<void> _setCourse(_Doc course) async {
+    final old = await _get('settings', 'levels');
+    await _moveAll(levelsOf(withGoals(old ?? defaultCourse())), levelsOf(course), await _allPoints(), old?['settled'] == true);
+    await _doc('settings', 'levels').set({...course, 'settled': true}); // last, so a retry after a cut finds the same work
+  }
+
+  DateTime _nextTidy = DateTime(0);
+
+  /// When an admin opens the app: what older versions left undone, and the ranking.
+  Future<void> _tidy() async {
+    if (DateTime.now().isBefore(_nextTidy)) return;
+    _nextTidy = DateTime.now().add(const Duration(minutes: 2));
+    try {
+      final sheets = (await _db.collection('sheets').get(_online)).docs, points = await _allPoints();
+      final old = await _get('settings', 'levels'), course = withGoals(old ?? defaultCourse()), levels = levelsOf(course);
+      if (old?['settled'] != true) {
+        await _moveAll(levels, levels, points, false);
         await _db.runTransaction((t) async {
-          final user = await t.get(_doc('users', e.key));
-          if (user.exists) _move(t, user, (before, e.value), (after, e.value));
+          final ref = _doc('settings', 'levels');
+          var now = withGoals((await t.get(ref)).data() ?? defaultCourse());
+          for (final d in sheets) {
+            // Lectures graded before they had to be added.
+            final graded = [0, for (final e in (d['lectures'] as Map).entries) if (pointsIn({'1': e.value}) > 0) int.parse('${e.key}')].reduce(max);
+            if (graded > lectureCount(now, d['level'])) now = withLectures(now, d['level'], graded);
+          }
+          t.set(ref, {...now, 'settled': true});
         });
       }
+      final admins = await _admins(), blocked = await _ids('blocks');
+      final users = {
+        for (final d in (await _db.collection('users').get(_online)).docs)
+          if (!admins.contains(d['email']) && !blocked.contains(d['email'])) d.id: d.data(),
+      };
+      for (final l in levels) {
+        final entries = {
+          for (final e in points.entries)
+            if (users[e.key] != null && (e.value[l.id] ?? 0) > 0) e.key: _line(users[e.key]!, e.value[l.id]!),
+        };
+        Map<String, String> plain(Map m) => {for (final e in m.entries) '${e.key}': '${e.value['name']} ${e.value['student_no']} ${e.value['points']}'};
+        final saved = (await _get('ranks', '${l.id}'))?['entries'] as Map? ?? {};
+        if (!mapEquals(plain(saved), plain(entries))) await _doc('ranks', '${l.id}').set({'entries': entries});
+      }
+      _nextTidy = DateTime.now().add(const Duration(hours: 6));
+    } catch (_) {
+      // Tried again in two minutes at the earliest.
     }
-    await _doc('settings', 'levels').set(course); // last, so a retry after a cut finds the same work
   }
 
   Future<_Doc> _points() async => {
     for (final d in await _ofUser('sheets', _user.uid)) '${d['level']}': pointsIn(d['lectures'] as Map),
   };
 
-  Future<bool> _decideGrades(_Doc p) => _db.runTransaction((t) async {
+  Future<bool> _decideGrades(_Doc p) async {
+    _Doc? line;
+    final done = await _db.runTransaction((t) async {
     final change = (await t.get(_change(p))).data();
     // The student may have sent other grades since the admin looked.
     if (change?['status'] != 'pending' || !mapEquals(change!['grades'] as Map, p['p_grades'] as Map)) return false;
     if (p['p_approve']) {
-      await _writeSheet(t, p, change['grades'], null);
+      line = await _writeSheet(t, p, change['grades'], null);
       t.delete(_change(p));
     } else {
       t.update(_change(p), {'status': 'declined'});
     }
     return true;
-  });
+    });
+    if (line != null) await _rank(p['p_user_id'], p['p_level'], line!);
+    return done;
+  }
 
   bool _watchingGrades = false;
 
@@ -371,6 +457,7 @@ class FirebaseBackend implements Backend {
       if (await _get('requests', uid) != null) {
         await (_db.batch()..delete(_doc('requests', uid))..delete(_doc('codes', uid))).commit();
       }
+      unawaited(_tidy());
       return {'state': 'admin', 'is_owner': owner, 'email': email, 'course': await _course()};
     }
     if (found[1] != null || found[2] != null) return {'state': 'blocked'};

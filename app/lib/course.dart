@@ -80,6 +80,26 @@ Map<String, dynamic> withLectures(Map course, int id, int count) => {
 int lectureCount(Map course, int id) =>
     (course['items'] as List).where((l) => l['id'] == id).firstOrNull?['lectures'] as int? ?? 0;
 
+/// Students in order of points. The same points share a place, and the next place follows
+/// right after: two firsts, then a second.
+List<(int, List<Map>)> places(List<Map> students) {
+  final sorted = [...students]..sort((a, b) {
+    final c = (b['points'] as num).compareTo(a['points'] as num);
+    return c != 0 ? c : '${a['name']}'.compareTo('${b['name']}');
+  });
+  final out = <(int, List<Map>)>[];
+  for (final s in sorted) {
+    if (out.isNotEmpty && out.last.$2.first['points'] == s['points']) {
+      out.last.$2.add(s);
+    } else {
+      out.add((out.length + 1, [s]));
+    }
+  }
+  return out;
+}
+
+String placeText(int n) => '$n${n % 100 ~/ 10 == 1 ? 'th' : switch (n % 10) { 1 => 'st', 2 => 'nd', 3 => 'rd', _ => 'th' }} place';
+
 /// One line of the progress record.
 class Activity {
   const Activity(this.key, this.name, this.icon, [this.max]);

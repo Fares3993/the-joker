@@ -85,22 +85,24 @@ abstract class RecordState<T extends StatefulWidget> extends State<T> {
 
   Widget _page(String name, List<Widget> Function() children, Widget? Function() bottom) {
     final bar = data == null ? null : bottom();
+    final top = StageTop(name, back: true);
     return Scaffold(
-      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text(name, style: title(22)))),
       body: data == null
-          ? Center(
-              child: error == null
-                  ? const CircularProgressIndicator()
-                  : Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(error!, textAlign: TextAlign.center),
-                        TextButton(onPressed: load, child: const Text('Try again')),
-                      ]),
-                    ),
-            )
+          ? ListView(padding: EdgeInsets.zero, children: [
+              top,
+              const SizedBox(height: 50),
+              if (error == null) const Center(child: CircularProgressIndicator()) else ...[
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 28), child: Text(error!, textAlign: TextAlign.center)),
+                Center(child: TextButton(onPressed: load, child: const Text('Try again'))),
+              ],
+            ])
           : Column(children: [
-              Expanded(child: ListView(padding: EdgeInsets.fromLTRB(16, 4, 16, 20 + (bar == null ? MediaQuery.paddingOf(context).bottom : 0)), children: children())),
+              Expanded(
+                child: ListView(padding: EdgeInsets.only(bottom: 20 + (bar == null ? MediaQuery.paddingOf(context).bottom : 0)), children: [
+                  top,
+                  for (final c in children()) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: c),
+                ]),
+              ),
               if (error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
               if (bar != null) SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 14), child: SizedBox(width: double.infinity, child: bar))),
             ]),

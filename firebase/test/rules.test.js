@@ -289,3 +289,13 @@ test('a student suggests grades; only an admin can make them count', async () =>
   b.delete(doc(o, 'grade_changes/ali_1_2'));
   await yes(b.commit());
 });
+test('students read the ranking, only admins write it', async () => {
+  await no(getDoc(doc(ali(), 'ranks/1'))); // not let in yet
+  await join();
+  const line = { entries: { ali: { name: 'Ali Omar Said', student_no: 1000, points: 9 } } };
+  await no(setDoc(doc(ali(), 'ranks/1'), line));
+  await yes(setDoc(doc(owner(), 'ranks/1'), line, { merge: true }));
+  await yes(getDoc(doc(ali(), 'ranks/1')));
+  await no(getDoc(doc(ali(101), 'ranks/1'))); // another phone
+  await yes(getDocs(collection(owner(), 'ranks')));
+});

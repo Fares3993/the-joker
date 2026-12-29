@@ -14,6 +14,7 @@ import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
 import 'package:the_joker/student.dart';
+import 'package:the_joker/theme.dart';
 
 import 'fake_backend.dart';
 
@@ -69,6 +70,16 @@ class _Live extends FakeBackend {
 }
 
 final screenshots = <Object?>[];
+
+const _ranking = [
+  {'user_id': 'a', 'name': 'Sara Mostafa Nabil', 'student_no': 1001, 'points': 80},
+  {'user_id': 'b', 'name': 'Omar Khaled Hassan', 'student_no': 1002, 'points': 80},
+  {'user_id': 'student', 'name': 'Ahmed Samir Ali', 'student_no': 1000, 'points': 45},
+  {'user_id': 'c', 'name': 'Mona Adel Ibrahim', 'student_no': 1003, 'points': 45},
+  {'user_id': 'd', 'name': 'Youssef Tarek Amin', 'student_no': 1004, 'points': 45},
+  {'user_id': 'e', 'name': 'Laila Hany Fouad', 'student_no': 1005, 'points': 30.5},
+  {'user_id': 'f', 'name': 'Karim Adel Salah', 'student_no': 1006, 'points': 12},
+];
 
 void main() {
   setUp(() {
@@ -420,12 +431,46 @@ void main() {
 
   testWidgets('admin adds, renames and deletes levels', (t) async {
     final b = FakeBackend()..role = 'admin';
+    b.ranks[1] = _ranking;
     await start(t, b);
-    await t.tap(find.text('Levels'));
+    await t.tap(find.text('Levels').last);
     await settle(t);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     await settle(t);
     await shot(t, '14-admin-course');
+    // Inside a level: lectures are added and removed here.
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    expect(find.textContaining('No lectures yet'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.text('Add lecture'));
+      await settle(t);
+    }
+    expect(lectureCount(b.course!, 1), 3);
+    await shot(t, '25-admin-level');
+    expect(find.byTooltip('Remove lecture 2'), findsNothing, reason: 'only the last one');
+    await t.tap(find.byTooltip('Remove lecture 3'));
+    await settle(t);
+    expect(lectureCount(b.course!, 1), 3, reason: 'asks first');
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(lectureCount(b.course!, 1), 2);
+    await t.tap(find.text('Ranking'));
+    await settle(t);
+    expect(find.text('1st place'), findsOneWidget);
+    expect(find.text('4th place'), findsOneWidget);
+    expect(find.byType(Crown), findsNWidgets(3));
+    await shot(t, '26-ranking');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    await shot(t, '27-lecture');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    expect(find.textContaining('2 lectures'), findsOneWidget);
     await t.tap(find.byTooltip('Edit Steps'));
     await settle(t);
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
@@ -437,7 +482,7 @@ void main() {
     await t.tap(find.text('Save'));
     await settle(t);
     expect(find.text('Ladder'), findsOneWidget);
-    expect(find.text('Level 2, 150 points'), findsOneWidget);
+    expect(find.textContaining('150 points to pass'), findsOneWidget);
     await t.tap(find.byTooltip('Delete Roots'));
     await settle(t);
     expect(b.course!['items'], hasLength(12), reason: 'asks first');
@@ -461,13 +506,14 @@ void main() {
     b.sheets['student_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 40, 'buzz': 5}, 'notes': <String, dynamic>{'exam': 'Good work, check the past tense.'}}};
     b.course = defaultCourse();
     b.course!['items'][0]['goal'] = 100;
+    b.ranks[1] = _ranking;
     await start(t, b);
     Future<void> openRecord() async {
       await t.tap(find.text('Roots'));
       await settle(t);
       expect(find.textContaining('to open Steps').hitTestable(), findsOneWidget);
       await shot(t, '21-level-goal');
-      await t.tap(find.text('See all grades'));
+      await t.tap(find.text('Grades'));
       await settle(t);
     }
 
@@ -600,10 +646,15 @@ void main() {
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
     b.course = withLectures(defaultCourse(), 1, 1);
+    b.ranks[1] = _ranking;
     await start(t, b, size: const Size(320, 568));
     await t.tap(find.text('Roots'));
     await settle(t);
-    await t.tap(find.text('See all grades'));
+    await t.tap(find.text('2nd place'));
+    await settle(t);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.text('Grades'));
     await settle(t);
     await t.tap(find.text('Lecture 1'));
     await settle(t);
@@ -627,6 +678,13 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 5500)); // it looks again every 5 seconds
     expect(b.changes.single['grades'], {'exam': 45});
     app.close();
+  });
+
+  test('equal points share a place', () {
+    List<(int, List)> of(List<num> points) => [for (final (n, who) in places([for (final p in points) {'name': '$p', 'points': p}])) (n, [for (final s in who) s['points']])];
+    expect('${of([50, 80, 80, 20, 50, 50, 5])}', '${[(1, [80, 80]), (2, [50, 50, 50]), (3, [20]), (4, [5])]}');
+    expect(of([]), isEmpty);
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 111].map(placeText), ['1st place', '2nd place', '3rd place', '4th place', '11th place', '12th place', '13th place', '21st place', '22nd place', '111th place']);
   });
 
   test('points in one level open the next', () {

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'backend.dart';
 import 'course.dart';
+import 'level.dart';
 import 'sheet.dart';
 import 'student.dart';
 import 'theme.dart';
@@ -29,20 +30,16 @@ class _AdminScreenState extends State<AdminScreen> {
   int _tab = 0;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      backgroundColor: stage, foregroundColor: cream, toolbarHeight: 68,
-      title: Text(const ['Requests', 'Students', 'Levels', 'Updates', 'Settings'][_tab], style: title(30)),
-    ),
     body: Column(children: [
-      if (widget.update != null) UpdateBanner(update: widget.update!),
+      if (widget.update != null) UpdateBanner(update: widget.update!, top: true),
       Expanded(
-        child: switch (_tab) {
+        child: MediaQuery.removePadding(context: context, removeTop: widget.update != null, child: switch (_tab) {
           0 => _Requests(widget.api, widget.levels),
           1 => _Students(widget.api, widget.levels),
           2 => _Levels(widget.api),
           3 => _Updates(widget.api),
           _ => _Settings(widget.api, widget.isOwner, widget.email),
-        },
+        }),
       ),
     ]),
     bottomNavigationBar: NavigationBar(
@@ -65,6 +62,10 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
   bool working = false;
   StreamSubscription<void>? _changes;
   Backend get api;
+  String get name;
+
+  /// Off where the page is full of pictures already.
+  bool get curtains => true;
   Future<T> fetch();
   Widget content(T data);
 
@@ -111,23 +112,33 @@ abstract class _TabState<W extends StatefulWidget, T> extends State<W> {
   Widget build(BuildContext context) {
     final d = data;
     if (d == null) {
-      return Center(
-        child: error == null
-            ? const CircularProgressIndicator()
-            : Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(error!, textAlign: TextAlign.center),
-                TextButton(onPressed: load, child: const Text('Try again')),
-              ]),
-      );
+      return ListView(padding: EdgeInsets.zero, children: [
+        _top(),
+        const SizedBox(height: 60),
+        if (error == null) const Center(child: CircularProgressIndicator()) else ...[
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(error!, textAlign: TextAlign.center)),
+          Center(child: TextButton(onPressed: load, child: const Text('Try again'))),
+        ],
+      ]);
     }
     return RefreshIndicator(onRefresh: load, child: content(d));
   }
 
-  Widget page(List<Widget> children) => ListView(
-    physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-    children: [
-      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: gold))),
-      ...children,
+  Widget _top() => curtains
+      ? StageTop(name)
+      : Padding(padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 20, 20, 12), child: Text(name, style: title(30)));
+
+  Widget page(List<Widget> children) => CustomScrollView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    slivers: [
+      SliverToBoxAdapter(child: _top()),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        sliver: SliverList.list(children: [
+          if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: gold))),
+          ...children,
+        ]),
+      ),
     ],
   );
 }
@@ -159,7 +170,7 @@ class _Empty extends StatelessWidget {
   final String head, body;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 90, 20, 40),
+    padding: const EdgeInsets.fromLTRB(20, 50, 20, 40),
     child: Column(children: [
       Text(head, style: title(26), textAlign: TextAlign.center),
       const SizedBox(height: 8),
@@ -206,6 +217,8 @@ class _Requests extends StatefulWidget {
 }
 
 class _RequestsState extends _TabState<_Requests, Json> {
+  @override
+  String get name => 'Requests';
   final _clock = Stopwatch()..start();
   Timer? _tick;
   bool _loading = false;
@@ -382,6 +395,8 @@ class _Students extends StatefulWidget {
 }
 
 class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
+  @override
+  String get name => 'Students';
   String _query = '';
   String? _open;
   @override
@@ -556,13 +571,12 @@ class _LevelPickerState extends State<_LevelPicker> {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb(this.picture, {this.width = 52});
+  const _Thumb(this.picture);
   final String picture;
-  final double width;
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(8),
-    child: Image.asset(pictureAsset(picture), width: width, height: width * 260 / 360, fit: BoxFit.cover, excludeFromSemantics: true),
+    child: Image.asset(pictureAsset(picture), width: 52, height: 52 * 260 / 360, fit: BoxFit.cover, excludeFromSemantics: true),
   );
 }
 
@@ -576,6 +590,10 @@ class _Levels extends StatefulWidget {
 }
 
 class _LevelsState extends _TabState<_Levels, Json> {
+  @override
+  String get name => 'Levels';
+  @override
+  bool get curtains => false;
   @override
   Backend get api => widget.api;
   @override
@@ -609,24 +627,96 @@ class _LevelsState extends _TabState<_Levels, Json> {
       FilledButton.icon(onPressed: working ? null : () => _edit(data), icon: const Icon(Icons.add, color: ink), label: const Text('Add level')),
       const SizedBox(height: 14),
       if (items.isEmpty) const _Empty('No levels', 'Add the first one.'),
-      for (final (i, l) in items.indexed)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: card, clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: cardLine)),
-            child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6), leading: _Thumb(l['picture'], width: 72),
-              title: Text(l['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              subtitle: Text(['Level ${i + 1}', if (l['goal'] != null) '${l['goal']} points', if ('${l['subtitle'] ?? ''}'.isNotEmpty) l['subtitle']].join(', '), style: const TextStyle(color: soft)),
-              onTap: working ? null : () => _edit(data, l),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(tooltip: 'Edit ${l['name']}', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: working ? null : () => _edit(data, l)),
-                IconButton(tooltip: 'Delete ${l['name']}', icon: const Icon(Icons.delete_outline, color: warn), onPressed: working ? null : () => _delete(data, l)),
-              ]),
+      for (final l in levelsOf(data))
+        LevelCard(
+          l,
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _LevelPage(api, l)));
+            if (mounted) await load();
+          },
+          goal: Text(
+            [if (l.goal != null) '${l.goal} points to pass', switch (lectureCount(data, l.id)) { 0 => 'No lectures yet', 1 => '1 lecture', final n => '$n lectures' }].join('\n'),
+            style: const TextStyle(fontSize: 14, height: 1.5, color: soft),
+          ),
+          side: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            for (final (tip, icon, color, act) in [
+              ('Edit ${l.name}', Icons.edit_outlined, gold, () => _edit(data, items[l.number - 1])),
+              ('Delete ${l.name}', Icons.delete_outline, warn, () => _delete(data, items[l.number - 1])),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: CircleAvatar(radius: 24, backgroundColor: const Color(0xD9170B12), child: IconButton(tooltip: tip, icon: Icon(icon, color: color), onPressed: working ? null : act)),
+              ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// Inside a level, for admins: its lectures and its ranking.
+class _LevelPage extends StatefulWidget {
+  const _LevelPage(this.api, this.level);
+  final Backend api;
+  final Level level;
+  @override
+  State<_LevelPage> createState() => _LevelPageState();
+}
+
+class _LevelPageState extends _TabState<_LevelPage, Json> {
+  @override
+  String get name => widget.level.name;
+  @override
+  Backend get api => widget.api;
+  @override
+  Future<Json> fetch() async => Json.from(await api.call('course'));
+
+  Future<void> _setCount(int n) => act(() => api.call('admin_set_lectures', {'p_level': widget.level.id, 'p_count': n}));
+
+  Future<void> _remove(int n) async {
+    if (await confirm(context, 'Remove lecture $n?', 'It goes for every student in $name. A student who already has grades in it keeps them.', 'Remove')) await _setCount(n - 1);
+  }
+
+  void _open(Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: super.build(context),
+    bottomNavigationBar: data == null
+        ? null
+        : SafeArea(
+            minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            child: FilledButton.icon(
+              onPressed: working || lectureCount(data!, widget.level.id) >= 99 ? null : () => _setCount(lectureCount(data!, widget.level.id) + 1),
+              icon: const Icon(Icons.add, color: ink), label: const Text('Add lecture'),
             ),
           ),
-        ),
+  );
+
+  @override
+  Widget content(Json data) {
+    final count = lectureCount(data, widget.level.id);
+    return CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+      LevelTop(widget.level),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        sliver: SliverList.list(children: [
+          Material(
+            color: card, clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF9C7440))),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), leading: const Crown(1, size: 38),
+              title: const Text('Ranking', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)), trailing: const Icon(Icons.chevron_right, color: gold),
+              onTap: () => _open(RankingScreen(api, widget.level)),
+            ),
+          ),
+          const SizedBox(height: 26),
+          Text('Lectures', style: title(23)),
+          const SizedBox(height: 14),
+          if (count == 0) const Text('No lectures yet. Add the first one, for every student in this level.', style: TextStyle(fontSize: 16, height: 1.5, color: soft)),
+          for (var n = 1; n <= count; n++)
+            LectureCard(n, onTap: () => _open(LessonScreen(widget.level, n)), onRemove: n == count && !working ? () => _remove(n) : null),
+        ]),
+      ),
     ]);
   }
 }
@@ -715,6 +805,8 @@ class _Updates extends StatefulWidget {
 }
 
 class _UpdatesState extends _TabState<_Updates, List<Json>> {
+  @override
+  String get name => 'Updates';
   double? _progress;
   Json? _build;
 
@@ -830,6 +922,8 @@ class _Settings extends StatefulWidget {
 }
 
 class _SettingsState extends _TabState<_Settings, Json> {
+  @override
+  String get name => 'Settings';
   final _admin = TextEditingController();
   @override
   Backend get api => widget.api;

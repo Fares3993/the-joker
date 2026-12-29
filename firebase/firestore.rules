@@ -77,6 +77,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // The ranking of each level: names and points, copied from the records by admins.
+    match /ranks/{level} {
+      allow read: if isAdmin() || hasAccess();
+      allow write: if isAdmin();
+    }
+
     // Grades a student suggests. Nothing counts until an admin copies them into the record.
     match /grade_changes/{id} {
       allow read: if isAdmin() || (hasAccess() && resource.data.uid == request.auth.uid);

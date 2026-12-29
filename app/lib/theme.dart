@@ -73,11 +73,14 @@ Path _path(void Function(Path) draw) {
   return p;
 }
 
-/// Theatre curtains, drawn on a 390x300 grid and scaled to the width.
+/// Theatre curtains, drawn on a 390x300 grid and scaled to the width, or squeezed into [height].
 class Curtains extends StatelessWidget {
-  const Curtains({super.key});
+  const Curtains({super.key, this.height});
+  final double? height;
   @override
-  Widget build(BuildContext context) => const AspectRatio(aspectRatio: 390 / 300, child: CustomPaint(painter: _CurtainPainter()));
+  Widget build(BuildContext context) => height == null
+      ? const AspectRatio(aspectRatio: 390 / 300, child: CustomPaint(painter: _CurtainPainter()))
+      : SizedBox(width: double.infinity, height: height, child: const CustomPaint(painter: _CurtainPainter()));
 }
 
 class _CurtainPainter extends CustomPainter {
@@ -85,7 +88,7 @@ class _CurtainPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
-    canvas.scale(size.width / 390);
+    canvas.scale(size.width / 390, size.height / 300);
     canvas.drawPath(_path((p) => p..lineTo(390, 0)..lineTo(390, 40)..cubicTo(330, 90, 260, 104, 195, 104)..cubicTo(130, 104, 60, 90, 0, 40)..close()), Paint()..color = wine);
     for (final right in [false, true]) {
       if (right) {
@@ -131,6 +134,72 @@ class _HatPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HatPainter old) => false;
+}
+
+/// The top of a page with room for it: curtains, the hat, and the page's name.
+class StageTop extends StatelessWidget {
+  const StageTop(this.name, {super.key, this.above, this.back = false});
+  final String name;
+
+  /// A small line over the name.
+  final String? above;
+  final bool back;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return Stack(children: [
+      Curtains(height: top + 190),
+      Padding(
+        padding: EdgeInsets.fromLTRB(28, top + 42, 28, 18),
+        child: Column(children: [
+          const SizedBox(width: double.infinity),
+          const Hat(width: 104),
+          const SizedBox(height: 16),
+          if (above != null) Text(above!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: gold)),
+          // Between the curtains, not over them.
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 34), child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: title(32)))),
+        ]),
+      ),
+      if (back) Positioned(top: top + 8, left: 12, child: const RoundBack()),
+    ]);
+  }
+}
+
+class RoundBack extends StatelessWidget {
+  const RoundBack({super.key});
+  @override
+  Widget build(BuildContext context) => const CircleAvatar(radius: 22, backgroundColor: Color(0xCC170B12), child: BackButton(color: cream));
+}
+
+/// Gold, silver and bronze, for the first three places.
+const crownColors = [gold, Color(0xFFD3D9E2), Color(0xFFD18F5F)];
+
+class Crown extends StatelessWidget {
+  const Crown(this.place, {super.key, this.size = 40});
+  final int place;
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox(width: size, height: size * .8, child: CustomPaint(painter: _CrownPainter(crownColors[place - 1])));
+}
+
+class _CrownPainter extends CustomPainter {
+  const _CrownPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 100);
+    final dark = Color.lerp(color, Colors.black, .28)!, light = Color.lerp(color, Colors.white, .45)!;
+    canvas.drawPath(_path((p) => p..addPolygon(const [Offset(14, 58), Offset(8, 22), Offset(31, 40), Offset(50, 10), Offset(69, 40), Offset(92, 22), Offset(86, 58)], true)), Paint()..color = color);
+    canvas.drawPath(_path((p) => p..addPolygon(const [Offset(50, 10), Offset(69, 40), Offset(92, 22), Offset(86, 58), Offset(50, 58)], true)), Paint()..color = dark.withValues(alpha: .45));
+    canvas.drawRRect(RRect.fromLTRBR(14, 62, 86, 75, const Radius.circular(4)), Paint()..color = dark);
+    for (final c in const [Offset(8, 20), Offset(50, 9), Offset(92, 20)]) {
+      canvas.drawCircle(c, 6.5, Paint()..color = light);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CrownPainter old) => old.color != color;
 }
 
 /// Curtains, then the photo or the hat, the text, and the buttons at the bottom.

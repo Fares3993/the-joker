@@ -350,8 +350,8 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 18),
               if (levels.isEmpty) const Text('No levels yet.', style: _body),
               for (final l in levels)
-                _LevelCard(
-                  l, open: open.contains(l.id), done: _done(l), newest: l == lastDone, goal: GoalBar(l, _next(l), _points(l)),
+                LevelCard(
+                  l, open: open.contains(l.id), done: _done(l), newest: l == lastDone, goal: l.goal == null ? null : GoalBar(l, _next(l), _points(l)),
                   onTap: () => open.contains(l.id)
                       ? _show(LevelScreen(_record(l), _points(l)))
                       : _done(l) ? _show(_congratulations(l)) : toast(context, '${l.name} is still locked.'),
@@ -384,72 +384,3 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
   ]);
 }
-
-class _LevelCard extends StatelessWidget {
-  const _LevelCard(this.level, {required this.open, required this.done, required this.newest, required this.goal, required this.onTap});
-  final Level level;
-
-  /// [done]: the goal is reached. Only the [newest] such card moves, to spare the battery.
-  final bool open, done, newest;
-  final Widget goal;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final bright = open || done;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Semantics(
-        button: true, label: bright ? null : 'Locked',
-        child: Material(
-          color: card, clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: bright ? gold : cardLine, width: bright ? 1.5 : 1)),
-          child: InkWell(
-            onTap: onTap,
-            child: Stack(children: [
-              // The picture fills the right side and melts into the card.
-              Positioned(
-                top: 0, bottom: 0, right: 0, width: 184,
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (r) => const LinearGradient(colors: [Colors.transparent, Colors.black], stops: [0, .42]).createShader(r),
-                  child: Opacity(opacity: done ? .6 : open ? 1 : .45, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
-                ),
-              ),
-              if (done) Positioned(top: 0, bottom: 0, right: 0, width: 184, child: Fireworks(moving: newest, bursts: 5)),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 124),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Level ${level.number}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: bright ? gold : soft)),
-                        const SizedBox(height: 5),
-                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(level.name, style: title(26, bright ? cream : soft))),
-                        if (level.subtitle.isNotEmpty) Text(level.subtitle, style: title(15, soft).copyWith(height: 1.5)),
-                        if (done) ...[
-                          const SizedBox(height: 10),
-                          const FittedBox(fit: BoxFit.scaleDown, child: Text('Congratulations!', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: gold))),
-                          const Text('Level completed', style: TextStyle(fontSize: 14, height: 1.5)),
-                        ] else if (level.goal != null)
-                          Padding(padding: const EdgeInsets.only(top: 10), child: goal),
-                      ]),
-                    ),
-                    SizedBox(
-                      width: 146,
-                      child: done
-                          ? const Center(child: CircleAvatar(radius: 26, backgroundColor: gold, child: Icon(Icons.emoji_events, color: ink, size: 28)))
-                          : open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23))),
-                    ),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-}
-

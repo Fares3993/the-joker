@@ -37,7 +37,7 @@ class OfflineBackend implements Backend {
   };
   static const _reads = {
     'check_update', 'my_status', 'admin_requests', 'admin_users', 'admin_blocks',
-    'admin_releases', 'admin_latest_build', 'admin_settings', 'course', 'sheet',
+    'admin_releases', 'admin_latest_build', 'admin_settings', 'course', 'sheet', 'ranking',
   };
   static const _patience = Duration(seconds: 12);
 
@@ -119,7 +119,7 @@ class OfflineBackend implements Backend {
       return switch (fn) { 'admin_decide' || 'admin_decide_grades' => true, 'register_name' => _overlay('my_status', null), _ => null };
     }
 
-    final key = '$userId $fn ${switch (fn) { 'check_update' => p['p_version_code'], 'sheet' => '${p['p_user_id']} ${p['p_level']}', _ => '' }}';
+    final key = '$userId $fn ${switch (fn) { 'check_update' => p['p_version_code'], 'sheet' => '${p['p_user_id']} ${p['p_level']}', 'ranking' => p['p_level'], _ => '' }}';
     if (!_offline) {
       try {
         final uid = userId, fresh = await _inner.call(fn, p).timeout(_patience);
