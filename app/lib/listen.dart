@@ -12,17 +12,24 @@ import 'script.dart';
 
 /// Turns speech into words with times, on this phone. Only admins need it, so the parts it
 /// works with are downloaded the first time and are not in the app.
-const _files = {
+/// Each has its checksum, and more than one address where there is a second copy.
+const speechFiles = {
   'words.onnx': (
-    'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8/resolve/a42c4220ca392162c050f2d2c9c982d41a340782/model.int8.onnx',
+    [
+      'https://huggingface.co/VocaHQ/sherpa-onnx-nemo-parakeet-tdt-ctc-110m-en-int8/resolve/43869f73831659dd8b0ccee617ee42474b7aa974/model.int8.onnx',
+      'https://huggingface.co/Jensen01001/openvino-nemo-parakeet-tdt-ctc-110m-int8/resolve/f6a16e3501cd83ae7d5121730452d57b46ff8d90/model.int8.onnx',
+    ],
     '9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a',
   ),
   'words.txt': (
-    'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8/resolve/a42c4220ca392162c050f2d2c9c982d41a340782/tokens.txt',
+    [
+      'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000/resolve/3af92f152d32c836acabf38f4c993bc96b80eb2d/tokens.txt',
+      'https://huggingface.co/Jensen01001/openvino-nemo-parakeet-tdt-ctc-110m-int8/resolve/f6a16e3501cd83ae7d5121730452d57b46ff8d90/tokens.txt',
+    ],
     '450e56bd2f036fe5b6aa821865838cc5aa9d8b0106134ce9a9ba0664abe6cd10',
   ),
   'voices.onnx': (
-    'https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/wespeaker_en_voxceleb_CAM%2B%2B_LM.onnx',
+    ['https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/wespeaker_en_voxceleb_CAM%2B%2B_LM.onnx'],
     '0be5daa2973ccf935ff75016ac908e78a2b8bba6b0d92a4d51474a6f4e767704',
   ),
 };
@@ -32,7 +39,7 @@ Future<Directory> _folder() async => Directory('${(await getApplicationSupportDi
 
 Future<bool> canListen() async {
   final dir = await _folder();
-  return _files.keys.every((f) => File('${dir.path}/$f').existsSync());
+  return speechFiles.keys.every((f) => File('${dir.path}/$f').existsSync());
 }
 
 /// Downloads what is missing. Goes on from where it stopped after a cut.
@@ -40,12 +47,12 @@ Future<void> prepareToListen(void Function(double part) progress) async {
   final dir = await _folder(), client = http.Client();
   var before = 0;
   try {
-    for (final MapEntry(key: name, value: (url, sum)) in _files.entries) {
+    for (final MapEntry(key: name, value: (urls, sum)) in speechFiles.entries) {
       final done = File('${dir.path}/$name'), part = File('${dir.path}/$name.part');
       for (var tries = 0; !done.existsSync(); tries++) {
         try {
           var have = part.existsSync() ? await part.length() : 0;
-          final r = await client.send(http.Request('GET', Uri.parse(url))..headers['Range'] = 'bytes=$have-').timeout(const Duration(seconds: 30));
+          final r = await client.send(http.Request('GET', Uri.parse(urls[tries % urls.length]))..headers['Range'] = 'bytes=$have-').timeout(const Duration(seconds: 30));
           if (r.statusCode == 200) have = 0;
           if (r.statusCode == 200 || r.statusCode == 206) {
             final sink = part.openWrite(mode: have == 0 ? FileMode.write : FileMode.append);

@@ -84,7 +84,10 @@ class _PrepareScreenState extends State<PrepareScreen> {
     } on _Problem catch (e) {
       if (mounted) setState(() => _error = e.text);
     } catch (e) {
-      if (mounted) setState(() => _error = isOffline(e) || e is HttpException ? errorText(const SocketException('')) : 'This video could not be read. Try another one.');
+      final text = isOffline(e) ? errorText(e)
+          : e is HttpException ? 'The download did not work (${e.message}). Try again in a few minutes.'
+          : 'This video could not be read. Try another one.';
+      if (mounted) setState(() => _error = text);
     }
   }
 
