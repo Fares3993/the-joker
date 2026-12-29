@@ -13,6 +13,7 @@ import 'package:the_joker/course.dart';
 import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
+import 'package:the_joker/performance.dart';
 import 'package:the_joker/student.dart';
 import 'package:the_joker/theme.dart';
 
@@ -466,6 +467,30 @@ void main() {
     await t.tap(find.text('Lecture 1'));
     await settle(t);
     await shot(t, '27-lecture');
+    await t.tap(find.text('Performance'));
+    await settle(t);
+    expect(find.text('No videos yet. Add the first one.'), findsOneWidget);
+    await t.tap(find.text('Add video'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'https://example.com/x');
+    await t.tap(find.text('Add'));
+    await settle(t);
+    expect(find.textContaining('not a YouTube video link'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'https://youtu.be/jNQXAC9IVRw?si=abc');
+    await t.enterText(find.byType(TextField).last, 'At the airport');
+    await settle(t);
+    await shot(t, '28-add-video');
+    await t.tap(find.text('Add'));
+    await settle(t);
+    expect(b.lectures['1 1']!['videos'].values.single, {'title': 'At the airport', 'youtube': 'jNQXAC9IVRw'});
+    await shot(t, '29-performance');
+    await t.tap(find.byTooltip('Remove At the airport'));
+    await settle(t);
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(b.lectures['1 1']!['videos'], isEmpty);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
     await t.tap(find.byType(BackButton));
     await settle(t);
     await t.tap(find.byType(BackButton));
@@ -526,6 +551,20 @@ void main() {
     });
     await settle(t);
     await shot(t, '20-home-points');
+    b.lectures['1 1'] = {'videos': <String, dynamic>{'5': {'title': 'At the airport', 'youtube': 'jNQXAC9IVRw'}}};
+    b.course = withLectures(b.course!, 1, 1);
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    await t.tap(find.text('Performance'));
+    await settle(t);
+    expect(find.text('At the airport'), findsOneWidget);
+    expect(find.text('Add video'), findsNothing, reason: 'only admins add videos');
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.byType(BackButton));
+      await settle(t);
+    }
     await openRecord();
     expect(find.text('Level total'), findsOneWidget);
     expect(find.text('55 more to open Steps'), findsOneWidget);
@@ -677,6 +716,31 @@ void main() {
     b.up = true;
     await Future<void>.delayed(const Duration(milliseconds: 5500)); // it looks again every 5 seconds
     expect(b.changes.single['grades'], {'exam': 45});
+    app.close();
+  });
+
+  test('YouTube links', () {
+    for (final l in ['https://youtu.be/jNQXAC9IVRw', ' https://www.youtube.com/watch?v=jNQXAC9IVRw&t=5s ', 'https://m.youtube.com/watch?app=desktop&v=jNQXAC9IVRw', 'youtube.com/shorts/jNQXAC9IVRw?feature=share', 'https://www.youtube.com/live/jNQXAC9IVRw', 'https://www.youtube.com/embed/jNQXAC9IVRw']) {
+      expect(youtubeId(l), 'jNQXAC9IVRw', reason: l);
+    }
+    for (final l in ['', 'jNQXAC9IVRw', 'https://example.com/watch?v=jNQXAC9IVRw', 'https://youtu.be/short', 'https://www.youtube.com/@channel', 'https://youtu.be/jNQXAC9IVRwXX']) {
+      expect(youtubeId(l), null, reason: l);
+    }
+  });
+
+  test('videos changed without internet are kept and sent later', () async {
+    final b = _Net()..role = 'admin';
+    String? disk;
+    final app = OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
+    const where = {'p_level': 1, 'p_lecture': 1};
+    await app.call('lecture', where);
+    b.up = false;
+    await app.call('admin_save_video', {...where, 'p_id': '7', 'p_title': 'A', 'p_youtube': 'jNQXAC9IVRw'});
+    expect((await app.call('lecture', where))['videos']['7']['title'], 'A');
+    expect(b.lectures, isEmpty);
+    b.up = true;
+    await Future<void>.delayed(const Duration(milliseconds: 5500));
+    expect(b.lectures['1 1']!['videos']['7']['title'], 'A');
     app.close();
   });
 

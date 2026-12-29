@@ -80,6 +80,12 @@ Map<String, dynamic> withLectures(Map course, int id, int count) => {
 int lectureCount(Map course, int id) =>
     (course['items'] as List).where((l) => l['id'] == id).firstOrNull?['lectures'] as int? ?? 0;
 
+/// Adds or changes ([video]), or removes (null), one video in what `lecture` returned.
+void mergeVideo(Map lecture, String id, Map? video) {
+  final all = lecture['videos'] ??= <String, dynamic>{};
+  video == null ? all.remove(id) : all[id] = video;
+}
+
 /// Students in order of points. The same points share a place, and the next place follows
 /// right after: two firsts, then a second.
 List<(int, List<Map>)> places(List<Map> students) {

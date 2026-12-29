@@ -25,6 +25,7 @@ class FakeBackend implements Backend {
   /// Lectures by '{uid}_{level}', and suggested grades.
   final sheets = <String, Map<String, dynamic>>{};
   final changes = <Map<String, dynamic>>[];
+  final lectures = <String, Map<String, dynamic>>{};
   final ranks = <int, List<Map<String, dynamic>>>{};
   final _celebrated = <int>{};
   Map<String, dynamic>? update;
@@ -125,6 +126,10 @@ class FakeBackend implements Backend {
         return _celebrated.add(p['p_level']);
       case 'admin_set_lectures':
         course = withLectures(course ?? defaultCourse(), p['p_level'], p['p_count']);
+      case 'lecture':
+        return lectures['${p['p_level']} ${p['p_lecture']}'] ?? <String, dynamic>{};
+      case 'admin_save_video' || 'admin_delete_video':
+        mergeVideo(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_video' ? {'title': p['p_title'], 'youtube': p['p_youtube']} : null);
       case 'ranking':
         return ranks[p['p_level']] ?? [];
       case 'sheet':

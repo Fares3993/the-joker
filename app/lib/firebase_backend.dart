@@ -165,6 +165,12 @@ class FirebaseBackend implements Backend {
         });
       case 'sheet':
         return _sheet(uid!, p['p_level']);
+      case 'lecture':
+        return await _get('content', '${p['p_level']}/lectures/${p['p_lecture']}') ?? <String, dynamic>{};
+      case 'admin_save_video' || 'admin_delete_video':
+        return _doc('content', '${p['p_level']}/lectures/${p['p_lecture']}').set({
+          'videos': {p['p_id']: fn == 'admin_delete_video' ? FieldValue.delete() : {'title': p['p_title'], 'youtube': p['p_youtube']}},
+        }, SetOptions(merge: true));
       case 'admin_save_sheet':
         return _rank(uid!, p['p_level'], await _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes'])));
       case 'ranking':

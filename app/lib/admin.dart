@@ -714,7 +714,7 @@ class _LevelPageState extends _TabState<_LevelPage, Json> {
           const SizedBox(height: 14),
           if (count == 0) const Text('No lectures yet. Add the first one, for every student in this level.', style: TextStyle(fontSize: 16, height: 1.5, color: soft)),
           for (var n = 1; n <= count; n++)
-            LectureCard(n, onTap: () => _open(LessonScreen(widget.level, n)), onRemove: n == count && !working ? () => _remove(n) : null),
+            LectureCard(n, onTap: () => _open(LessonScreen(api, widget.level, n, edit: true)), onRemove: n == count && !working ? () => _remove(n) : null),
         ]),
       ),
     ]);
