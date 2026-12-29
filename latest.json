@@ -1,7 +1,7 @@
 {
- "version_code": 20,
- "version_name": "1.1.8",
- "notes": "Fixes adding a video",
- "sha256": "6360465e0fb380b59536cf9083a3f6c47e4567f39bf02e9102d620017ed88d24",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.8.apk"
+ "version_code": 22,
+ "version_name": "1.1.9",
+ "notes": "Grades now look like the real paper, and the teacher can make holes that take points off. Conversation videos can be shown as a cartoon, and the words move at natural speed.",
+ "sha256": "582166ca5b8875d60d7134bcb8f3ab80024d4bce24039533772f83b4d99790f2",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.9.apk"
 }
