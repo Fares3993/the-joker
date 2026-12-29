@@ -1,7 +1,7 @@
 {
- "version_code": 19,
- "version_name": "1.1.7",
- "notes": "Videos with their words, and you can play one of the people",
- "sha256": "341b0dab55f15b340774db4b711e0ec4bf82eef63446f348b1cb4bd6be508705",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.7.apk"
+ "version_code": 20,
+ "version_name": "1.1.8",
+ "notes": "Fixes adding a video",
+ "sha256": "6360465e0fb380b59536cf9083a3f6c47e4567f39bf02e9102d620017ed88d24",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.8.apk"
 }
