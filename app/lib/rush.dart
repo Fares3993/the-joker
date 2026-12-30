@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
 import 'celebrate.dart';
+import 'scene.dart' show loadSingers, saveSingers;
 import 'course.dart';
 import 'theme.dart';
 
@@ -128,7 +129,7 @@ class _LectureRushState extends State<LectureRush> {
   @override
   Widget build(BuildContext context) {
     final page = _page, words = page == null ? const <RushWord>[] : rushWords(page);
-    if (words.isNotEmpty) return RushScreen(words, key: ValueKey(page!['made']), onEdit: widget.edit ? _edit : null);
+    if (words.isNotEmpty) return RushScreen(words, key: ValueKey(page!['made']), id: 'rush-${widget.api.userId}-${widget.level.id}-${widget.lecture}', onEdit: widget.edit ? _edit : null);
     return Scaffold(
       appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Joker Rush', style: title(22))),
       body: Center(child: Padding(
@@ -152,10 +153,14 @@ class _LectureRushState extends State<LectureRush> {
 
 enum _Step { ready, asking, answer, done }
 
-/// The Joker asks, waits three seconds, shows the answer and goes on. Nothing is graded or kept.
+/// The Joker asks, waits three seconds, shows the answer and goes on. Nothing is graded.
+/// Every word comes once before any comes again, also when the student leaves and plays on another day.
 class RushScreen extends StatefulWidget {
-  const RushScreen(this.words, {super.key, this.onEdit, this.random});
+  const RushScreen(this.words, {super.key, this.id = 'rush', this.onEdit, this.random});
   final List<RushWord> words;
+
+  /// Where this phone keeps the words that were asked.
+  final String id;
 
   /// For admins.
   final VoidCallback? onEdit;
@@ -174,6 +179,20 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   int _at = 0;
   bool _paused = false;
 
+  /// The words that had their turn since every word last had one.
+  Set<String>? _asked;
+  String? _last;
+  List<RushWord> get _left => [for (final w in widget.words) if (!_asked!.contains(rushKey(w.en))) w];
+  int get _before => widget.words.length - _round.length;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSingers(widget.id).then((kept) { if (mounted) setState(() => _asked = {...?kept}); });
+  }
+
+  void _keep() => saveSingers(widget.id, [..._asked!]).ignore();
+
   @override
   void dispose() {
     _time.dispose();
@@ -183,7 +202,11 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
 
   void _start() {
     Device.stayAwake(true).ignore(); // nobody touches the phone while it asks
-    setState(() { _round = rushRound(widget.words, _random); _at = 0; });
+    if (_left.isEmpty) _asked!.clear();
+    final round = rushRound(_left, _random);
+    // The last word of the time before does not come straight again.
+    if (round.length > 1 && rushKey(round.first.$1.en) == _last) round.add(round.removeAt(0));
+    setState(() { _round = round; _at = 0; });
     _go(_Step.asking);
   }
 
@@ -202,6 +225,8 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   void _next() {
     if (_step == _Step.asking) {
       HapticFeedback.mediumImpact();
+      _asked!.add(_last = rushKey(_round[_at].$1.en));
+      _keep();
       return _go(_Step.answer);
     }
     if (_at + 1 == _round.length) return _go(_Step.done);
@@ -237,9 +262,9 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
       child: Column(children: [
         Row(children: [
-          Expanded(child: LinearProgressIndicator(value: (_at + (shown ? 1 : 0)) / _round.length, minHeight: 6, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)),
+          Expanded(child: LinearProgressIndicator(value: (_before + _at + (shown ? 1 : 0)) / widget.words.length, minHeight: 6, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)),
           const SizedBox(width: 14),
-          Text('${_at + 1} of ${_round.length}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: soft)),
+          Text('${_before + _at + 1} of ${widget.words.length}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: soft)),
         ]),
         Expanded(child: Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
@@ -296,6 +321,9 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// How many words had their turn, when some are still to come.
+  int get _done => _left.isEmpty ? 0 : widget.words.length - _left.length;
+
   Widget _intro() => Center(child: SingleChildScrollView(
     padding: const EdgeInsets.all(28),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -303,11 +331,12 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       const SizedBox(height: 26),
       Text('Are you ready?', textAlign: TextAlign.center, style: title(32, gold)),
       const SizedBox(height: 14),
-      Text('The Joker asks for the meaning of ${_count(widget.words.length)}. Say each answer in 3 seconds, before it shows.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.55)),
+      Text('The Joker asks for the meaning of ${_done == 0 ? _count(widget.words.length) : 'the ${_count(_left.length)} left of ${widget.words.length}'}. Say each answer in 3 seconds, before it shows.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.55)),
       const SizedBox(height: 8),
       const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
       const SizedBox(height: 34),
-      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _start, icon: const Icon(Icons.bolt, color: ink), label: const Text('Start'))),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _start, icon: const Icon(Icons.bolt, color: ink), label: Text(_done == 0 ? 'Start' : 'Go on'))),
+      if (_done > 0) TextButton(onPressed: () { _asked!.clear(); _keep(); _start(); }, child: const Text('Start from the beginning')),
     ]),
   ));
 
@@ -318,7 +347,7 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       const SizedBox(height: 26),
       Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
       const SizedBox(height: 12),
-      Text('You practiced ${_count(_round.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+      Text('You practiced ${_count(widget.words.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
       const SizedBox(height: 34),
       SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
       const SizedBox(height: 6),
@@ -332,7 +361,7 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text('Joker Rush', style: title(22))),
       actions: [if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit), const SizedBox(width: 4)],
     ),
-    body: switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() },
+    body: _asked == null ? const Center(child: CircularProgressIndicator()) : switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() },
   );
 }
 

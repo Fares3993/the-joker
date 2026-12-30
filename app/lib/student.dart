@@ -6,6 +6,7 @@ import 'celebrate.dart';
 import 'certificate.dart';
 import 'course.dart';
 import 'dedication.dart';
+import 'opening.dart' show showOpening;
 import 'level.dart';
 import 'sheet.dart';
 import 'theme.dart';
@@ -308,7 +309,19 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _celebrate();
+    _welcome();
+  }
+
+  /// The dedication, only the first time this person gets in; then what they finished.
+  Future<void> _welcome() async {
+    // No level has the number 0.
+    if (showOpening && await widget.api.call('celebrate', {'p_level': 0}) == true && mounted) {
+      await Navigator.push(context, PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => const DedicationWelcome(), reverseTransitionDuration: const Duration(milliseconds: 500),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+      ));
+    }
+    if (mounted) await _celebrate();
   }
 
   @override

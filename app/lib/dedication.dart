@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'backend.dart';
 import 'theme.dart';
 
 // The dedication of the owner's book, word for word. It is content, so it stays in Arabic; its two fonts hold only what it needs.
@@ -70,6 +71,60 @@ class DedicationTab extends StatelessWidget {
       )))),
     ])),
   ]));
+}
+
+/// The dedication by itself, once: after a student gets into the app for the first time.
+/// It stays long enough to be read, then leaves; from the tenth second a button does the same.
+class DedicationWelcome extends StatefulWidget {
+  const DedicationWelcome({super.key});
+  static const time = Duration(seconds: 25), least = Duration(seconds: 10);
+  @override
+  State<DedicationWelcome> createState() => _DedicationWelcomeState();
+}
+
+class _DedicationWelcomeState extends State<DedicationWelcome> with SingleTickerProviderStateMixin {
+  // Keeps its real length on phones where animations are turned off.
+  late final AnimationController _time = AnimationController(vsync: this, duration: DedicationWelcome.time, animationBehavior: AnimationBehavior.preserve)
+    ..addListener(() { if (!_read && _time.value >= DedicationWelcome.least.inSeconds / DedicationWelcome.time.inSeconds) setState(() => _read = true); })
+    ..addStatusListener((s) { if (s == AnimationStatus.completed) _leave(); });
+  bool _read = false, _left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Device.stayAwake(true).ignore();
+    _time.forward();
+  }
+
+  @override
+  void dispose() {
+    _time.dispose();
+    Device.stayAwake(false).ignore();
+    super.dispose();
+  }
+
+  void _leave() {
+    if (_left || !mounted) return;
+    _left = true;
+    final route = ModalRoute.of(context)!;
+    // An update may have opened on top of it.
+    route.isCurrent ? Navigator.pop(context) : Navigator.removeRoute(context, route);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: _read,
+    child: Scaffold(body: Column(children: [
+      const Expanded(child: DedicationTab()),
+      SizedBox(height: 56, child: Center(child: _read
+          ? TextButton(onPressed: _leave, child: const Text('Continue'))
+          : SizedBox(width: 180, child: AnimatedBuilder(animation: _time, builder: (_, _) => ExcludeSemantics(child: LinearProgressIndicator(
+              value: (_time.value * DedicationWelcome.time.inSeconds / DedicationWelcome.least.inSeconds).clamp(0, 1),
+              minHeight: 4, borderRadius: BorderRadius.circular(2), color: gold, backgroundColor: cardLine)))),
+      )),
+      SizedBox(height: MediaQuery.paddingOf(context).bottom + 10),
+    ])),
+  );
 }
 
 /// The teacher in an arched gold frame, like a door on a stage.

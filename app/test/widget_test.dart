@@ -2155,59 +2155,62 @@ void main() {
     expect(drapes(), findsNWidgets(2));
     await shot(t, '77-curtain-closed');
     await t.runAsync(() => precacheImage(const AssetImage('assets/images/teacher.webp'), t.element(find.byType(OpeningCurtain))));
-    // It opens on the dedication, while the first page gets ready behind it.
-    await t.pump(const Duration(milliseconds: 550));
+    Finder splash() => find.byKey(const ValueKey('opening'));
+    await t.pump(const Duration(milliseconds: 850));
     await t.pump();
     await t.pump(const Duration(milliseconds: 800));
     await shot(t, '78-curtain-opening');
     await t.pump(const Duration(milliseconds: 750));
     await t.pump();
-    Finder splash() => find.byKey(const ValueKey('opening'));
-    expect(drapes(), findsNothing);
-    expect(find.descendant(of: splash(), matching: find.byType(DedicationTab)), findsOneWidget);
-    expect(find.text('Your levels'), findsOneWidget, reason: 'the page is already behind it');
-    await shot(t, '79-dedication-loading');
-    await t.pump(const Duration(milliseconds: 1500));
-    expect(splash(), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 700));
-    await t.pump(const Duration(milliseconds: 600));
-    await t.pump();
     expect(splash(), findsNothing);
-    // The page can be used, and the curtain does not come back.
-    await t.tap(find.text('Honor board'));
+    // The first time a student gets in, the dedication stays long enough to be read.
+    expect(find.byType(DedicationWelcome), findsOneWidget);
+    await shot(t, '79-dedication-first');
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text('Continue'), findsNothing);
+    await t.binding.handlePopRoute();
     await settle(t);
-    expect(find.text('The first three of all levels'), findsOneWidget);
-    await t.pump(const Duration(seconds: 5));
-    expect(splash(), findsNothing);
+    expect(find.byType(DedicationWelcome), findsOneWidget, reason: 'not before ten seconds');
+    await t.pump(const Duration(seconds: 3));
+    await t.pump();
+    expect(find.text('Continue'), findsOneWidget);
+    await t.pump(const Duration(seconds: 15));
+    await settle(t);
+    expect(find.byType(DedicationWelcome), findsNothing, reason: 'it leaves by itself');
+    expect(find.text('Your levels'), findsOneWidget);
     await t.tap(find.text('Dedication').last);
     await settle(t);
     expect(find.byType(DedicationTab), findsOneWidget, reason: 'its tab stays');
     await end(t);
-
-    // Without internet nothing is ready; it still goes, so the app can say why.
-    stageReady.value = false;
-    Future<void> open() => t.pumpWidget(MaterialApp(home: OpeningCurtain(key: UniqueKey(), child: const Placeholder())));
-    await open();
-    await t.pump(const Duration(milliseconds: 600));
-    await t.pump(const Duration(milliseconds: 1600));
-    await t.pump(const Duration(seconds: 6));
-    expect(splash(), findsOneWidget);
+    // Never again for this student.
+    await t.pumpWidget(JokerApp(backend: b, device: const Device('d', 'Phone', 1, '1.0.0')));
     await t.pump(const Duration(milliseconds: 900));
-    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 1600));
+    await settle(t);
+    expect(find.byType(DedicationWelcome), findsNothing);
+    expect(find.text('Your levels'), findsOneWidget);
+    await end(t);
+    // Someone else on this phone sees it, and may go on with the button.
+    final other = FakeBackend()..state = 'active'..name = 'Mona Adel Ali'..role = 'student';
+    await t.pumpWidget(JokerApp(backend: other, device: const Device('d', 'Phone', 1, '1.0.0')));
+    await t.pump(const Duration(milliseconds: 900));
+    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump(const Duration(seconds: 11));
     await t.pump();
-    expect(splash(), findsNothing);
-    // A tap goes on as soon as the app is ready.
-    stageReady.value = true;
-    await open();
-    await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Continue'));
+    await settle(t);
+    expect(find.byType(DedicationWelcome), findsNothing);
+    await end(t);
+
+    // Without internet nothing is ready; the curtain still opens, so the app can say why.
+    stageReady.value = false;
+    await t.pumpWidget(MaterialApp(home: OpeningCurtain(key: UniqueKey(), child: const Placeholder())));
+    await t.pump(const Duration(milliseconds: 3900));
+    expect(splash(), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 200));
     await t.pump(const Duration(milliseconds: 1600));
     await t.pump();
-    await t.tapAt(const Offset(200, 400));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 600));
-    await t.pump();
     expect(splash(), findsNothing);
-    await t.pump(const Duration(seconds: 9));
   });
 
   test('the app hides any words an admin writes, in three directions', () {
@@ -2267,6 +2270,50 @@ void main() {
     expect(same / 5500, inInclusiveRange(.46, .54), reason: 'the last language says nothing about the next');
   });
 
+  testWidgets('every word of Joker Rush has its turn before any comes again', (t) async {
+    final kept = <String, List<String>>{}, oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (id) async => kept[id];
+    saveSingers = (id, words) async => kept[id] = words;
+    addTearDown(() { loadSingers = oldLoad; saveSingers = oldSave; });
+    var words = [for (var i = 0; i < 9; i++) (en: 'W$i', ar: 'معنى$i')];
+    final seen = <String>[];
+    // Opens the page, sees up to [n] words, and leaves in the middle of the next question.
+    Future<void> play(int n, String button, {String id = 'a', int seed = 1}) async {
+      await t.pumpWidget(MaterialApp(home: RushScreen(words, key: UniqueKey(), id: id, random: Random(seed))));
+      await t.pump();
+      await t.tap(find.text(button));
+      await t.pump();
+      for (var i = 0; i < n; i++) {
+        await t.tap(find.byTooltip('Show the answer'));
+        await t.pump(const Duration(milliseconds: 400));
+        seen.add(words.singleWhere((w) => find.text(w.en).evaluate().isNotEmpty && find.text(w.ar).evaluate().isNotEmpty).en);
+        await t.tap(find.byTooltip('Next question'));
+        await t.pump();
+      }
+    }
+    await play(4, 'Start');
+    await play(3, 'Go on', seed: 2);
+    expect(find.text('8 of 9'), findsOneWidget);
+    expect(seen.toSet().length, 7);
+    // Another student on this phone has their own turn.
+    final mine = [...seen];
+    seen.clear();
+    await play(9, 'Start', id: 'b');
+    expect(seen.toSet().length, 9);
+    seen..clear()..addAll(mine);
+    // A word the admin adds is still to come.
+    words = [...words, (en: 'New', ar: 'جديد')];
+    await play(3, 'Go on', seed: 3);
+    expect(seen.toSet().length, 10);
+    expect(find.text('You practiced 10 words.'), findsOneWidget);
+    // Then all of them again.
+    seen.clear();
+    await play(10, 'Start', seed: 4);
+    expect(seen.toSet().length, 10);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
+
   test('words are read however they were typed or pasted', () {
     List<String> read(String s) => [for (final w in readRush(s).$1) '${w.en}|${w.ar}'];
     expect(read('Dog = كلب'), ['Dog|كلب']);
@@ -2313,6 +2360,10 @@ void main() {
   });
 
   testWidgets('a student plays Joker Rush without internet in a lecture never opened', (t) async {
+    final oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (_) async => null;
+    saveSingers = (_, _) async {};
+    addTearDown(() { loadSingers = oldLoad; saveSingers = oldSave; });
     final b = _Net()..role = 'student'..state = 'active'..name = 'Ahmed Samir Ali'..levels = [1, 2];
     b.course = withLectures(withLectures(withLectures(defaultCourse(), 1, 2), 2, 1), 3, 1);
     final words = [{'en': 'Dog', 'ar': 'كلب'}];
@@ -2368,6 +2419,10 @@ void main() {
   });
 
   testWidgets('an admin writes the words of Joker Rush, a student practices them', (t) async {
+    final oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (_) async => null;
+    saveSingers = (_, _) async {};
+    addTearDown(() { loadSingers = oldLoad; saveSingers = oldSave; });
     addTearDown(t.view.reset);
     t.view
       ..physicalSize = const Size(780, 1688)
