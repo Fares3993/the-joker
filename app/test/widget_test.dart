@@ -6,7 +6,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:the_joker/digits.dart';
+import 'package:the_joker/joker.dart';
+import 'package:the_joker/picture.dart';
 import 'package:the_joker/admin.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -93,6 +97,35 @@ class _Live extends FakeBackend {
 }
 
 final screenshots = <Object?>[];
+
+(int, int) _cardAt(int i) => (i.isEven ? 40 : 470, 60 + i ~/ 2 * 300);
+
+/// A page like the teacher's: framed cards on old paper, each with its number in a dark round badge.
+img.Image _cards(List<int> numbers) {
+  final p = img.Image(width: 900, height: 1200)..clear(img.ColorRgb8(230, 200, 150));
+  final gold = img.ColorRgb8(120, 80, 20), navy = img.ColorRgb8(20, 28, 56);
+  for (final (i, n) in numbers.indexed) {
+    final (x, y) = _cardAt(i);
+    img.drawRect(p, x1: x, y1: y, x2: x + 400, y2: y + 210, color: gold, thickness: 4);
+    // A small gap in the frame.
+    img.fillRect(p, x1: x + 60, y1: y + 200, x2: x + 62, y2: y + 220, color: img.ColorRgb8(230, 200, 150));
+    img.fillCircle(p, x: x + 200, y: y, radius: 34, color: gold);
+    img.fillCircle(p, x: x + 200, y: y, radius: 30, color: navy);
+    // Drawn as wide as the digits are in print.
+    final shapes = [for (final d in '$n'.split('')) digitShapes[int.parse(d)][3]], wide = [for (final (_, a) in shapes) (a * 36).round()];
+    var left = x + 200 - (wide.fold(0, (a, b) => a + b) + 3 * (wide.length - 1)) ~/ 2;
+    for (final (k, (points, _)) in shapes.indexed) {
+      for (var py = 0; py < 36; py++) {
+        for (var px = 0; px < wide[k]; px++) {
+          final v = int.parse(points[py ~/ 2 * 12 + px * 12 ~/ wide[k]], radix: 16) / 15;
+          if (v > .3) p.setPixelRgb(left + px, y - 18 + py, 235, 205, 140);
+        }
+      }
+      left += wide[k] + 3;
+    }
+  }
+  return p;
+}
 
 const _ranking = [
   {'user_id': 'a', 'name': 'Sara Mostafa Nabil', 'student_no': 1001, 'points': 80},
@@ -1371,6 +1404,153 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 5500)); // it looks again every 5 seconds
     expect(b.changes.single['grades'], {'exam': 45});
     app.close();
+  });
+
+  test('numbered cards are found on a picture, and its colours made ours', () {
+    final numbers = [1, 2, 3, 12, 5], page = _cards(numbers);
+    final p = readPicture(img.encodePng(page))!;
+    expect([for (final s in p.spots) s.number], [1, 2, 3, 5, 12]);
+    // A tap anywhere on a card is that card; beside the cards it is none.
+    for (final (i, n) in numbers.indexed) {
+      final (x, y) = _cardAt(i);
+      for (final (dx, dy) in [(20, 30), (200, 100), (380, 190), (200, 0)]) {
+        expect(spotAt(p.spots, (x + dx) / .9, (y + dy) / 1.2), n, reason: 'card $n at $dx, $dy');
+      }
+    }
+    expect(spotAt(p.spots, 500, 990), null);
+    final made = img.decodeJpg(p.jpg)!, paper = made.getPixel(450, 1180), badge = made.getPixel(40 + 200 - 30, 60);
+    expect([(paper.r - 246).abs() < 8, (paper.g - 228).abs() < 8, (paper.b - 196).abs() < 8], [true, true, true], reason: '$paper');
+    expect(badge.r > badge.b, true, reason: 'blue became wine: $badge');
+    // Nothing to find, and no picture at all.
+    expect(readPicture(img.encodeJpg(img.Image(width: 300, height: 200)..clear(img.ColorRgb8(200, 30, 30))))!.spots, isEmpty);
+    expect(readPicture(Uint8List.fromList([1, 2, 3])), null);
+  });
+
+  testWidgets('The Joker: an admin adds a picture and sounds, a student taps the cards', (t) async {
+    final b = FakeBackend()..role = 'admin';
+    b.course = withLectures(defaultCourse(), 1, 1);
+    final dir = Directory.systemTemp.createTempSync().path, made = readPicture(img.encodePng(_cards([1, 2, 3, 4])))!;
+    final picture = File('$dir/p.jpg')..writeAsBytesSync(made.jpg);
+    choosePicture = () async => Uint8List(1);
+    makePage = (_) async => made;
+    chooseSounds = () async => [for (final n in ['2 dog.mp3', 'girl.m4a', 'owl 3.mp3']) (path: (File('$dir/$n')..writeAsBytesSync(List.filled(n.startsWith('2') ? 950 * 1024 : 5000, 9))).path, name: n)];
+    final opened = <Object?>[];
+    jokerFile = (_, _, f) async {
+      opened.add(f['id']);
+      return f['width'] != null ? picture.path : '$dir/${f['id']}';
+    };
+    Future<void> work() async {
+      for (var i = 0; i < 20; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      await t.runAsync(() async {
+        for (final e in find.byType(Image).evaluate()) {
+          await precacheImage((e.widget as Image).image, e);
+        }
+      });
+      await settle(t);
+    }
+
+    await start(t, b);
+    await t.tap(find.text('Levels').last);
+    await settle(t);
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    await shot(t, '27-lecture');
+    await t.tap(find.text('The Joker'));
+    await settle(t);
+    await t.tap(find.text('Add picture'));
+    await settle(t);
+    await work();
+    expect(find.textContaining('4 cards found'), findsOneWidget);
+    await shot(t, '54-joker-cards');
+
+    Future<void> to(Finder f) async {
+      await t.dragUntilVisible(f, find.byType(ListView).last, const Offset(0, -150));
+      await settle(t);
+    }
+
+    // Tapping a card in the editor changes its number; the one that had it swaps.
+    Offset on(int i) {
+      final r = t.getRect(find.byType(JokerPicture));
+      final (x, y) = _cardAt(i);
+      return r.topLeft + Offset((x + 200) / 900 * r.width, (y + 120) / 1200 * r.height);
+    }
+
+    await t.tapAt(on(0));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, '4');
+    await t.tap(find.text('OK'));
+    await settle(t);
+    await t.tapAt(on(3));
+    await settle(t);
+    expect(find.text('Card 1'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, '4');
+    await t.tap(find.text('OK'));
+    await settle(t);
+
+    await to(find.text('Add sounds'));
+    await t.tap(find.text('Add sounds'));
+    await settle(t);
+    await to(find.text('Add sounds'));
+    String card(String name) => t.widget<TextField>(find.descendant(of: find.ancestor(of: find.widgetWithText(TextField, name), matching: find.byType(Row)).first, matching: find.byType(TextField)).first).controller!.text;
+    expect([for (final n in ['2 dog', 'girl', 'owl 3']) card(n)], ['2', '1', '3'], reason: 'from the file names');
+    await t.enterText(find.widgetWithText(TextField, 'girl'), "I'm a girl");
+    await t.enterText(find.widgetWithText(TextField, '3').first, '2');
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    expect(find.text('Two sounds have number 2.'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, '2').last, '3');
+    await settle(t);
+    await shot(t, '55-joker-sounds');
+    VideoPlayerPlatform.instance = FakeVideo();
+    await t.tap(find.text('Save for students'));
+    await work();
+    final page = b.lectures['1 1']!['joker']['page'] as Map;
+    expect([for (final s in page['sounds']) (s['number'], s['name'], s['parts'])], [(1, "I'm a girl", 1), (2, '2 dog', 2), (3, 'owl 3', 1)]);
+    expect([for (final s in page['spots']) s['number']], [1, 2, 3, 4]);
+    expect((page['picture']['width'], page['picture']['size']), (900, made.jpg.length));
+    expect(b.media.length, 1 + 4);
+
+    // As a student sees it.
+    final video = FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    expect(find.text('Tap a card to hear it.'), findsOneWidget);
+    opened.clear();
+    await t.tapAt(on(1));
+    await t.pump(const Duration(milliseconds: 100));
+    expect((opened.single, video.playing), (page['sounds'][1]['id'], true));
+    expect(find.text('2. 2 dog'), findsOneWidget);
+    await shot(t, '56-joker-plays');
+    // Another card before the first is over: that one is heard instead.
+    VideoPlayerPlatform.instance = FakeVideo();
+    await t.tapAt(on(0));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text("1. I'm a girl"), findsOneWidget);
+    for (var i = 0; i < 110; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Tap a card to hear it.'), findsOneWidget, reason: 'the sound is over');
+    await t.tapAt(on(3));
+    await settle(t);
+    expect(find.text('Card 4 has no sound yet.'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+
+    // A sound goes, the rest stays.
+    await t.tap(find.byTooltip('Edit the page'));
+    await work();
+    await to(find.byTooltip('Remove owl 3'));
+    await t.tap(find.byTooltip('Remove owl 3'));
+    await settle(t);
+    await t.tap(find.text('Save for students'));
+    await work();
+    expect([for (final s in b.lectures['1 1']!['joker']['page']['sounds']) s['name']], ["I'm a girl", '2 dog']);
+    expect(b.lectures['1 1']!['joker']['page']['picture'], page['picture']);
+    expect(b.lectures['1 1']!['joker'].keys, ['page']);
+    await end(t);
   });
 
   test('a line cut in two keeps the sound of each word', () {

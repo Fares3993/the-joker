@@ -55,6 +55,7 @@ class MainActivity : FlutterActivity() {
                         "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)
                         "lastCrash" -> result.success(lastCrash())
                         "writeSound" -> Videos.writeSound(this, call.argument("from")!!, call.argument("rate")!!, call.argument("to")!!, result)
+                        "pickSounds" -> Sounds.pick(this, result)
                         "poster" -> Videos.poster(this, call.arguments as String, result)
                         else -> result.notImplemented()
                     }
@@ -62,6 +63,11 @@ class MainActivity : FlutterActivity() {
                     result.error("native", e.message, null)
                 }
             }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!Sounds.picked(this, requestCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     /**

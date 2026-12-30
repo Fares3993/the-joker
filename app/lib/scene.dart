@@ -23,7 +23,7 @@ Future<String> Function(Backend api, int level, String id, Map scene, void Funct
 
 Future<String> _sceneFile(Backend api, int level, String id, Map scene, void Function(double) progress) async {
   final dir = await Directory('${(await getApplicationSupportDirectory()).path}/scenes').create();
-  return _fetch(api, level, id, File('${dir.path}/$id.mp4'), 0, scene['parts'], scene['size'], progress);
+  return fetchMedia(api, level, id, File('${dir.path}/$id.mp4'), 0, scene['parts'], scene['size'], progress);
 }
 
 /// The music of a song without its singing: its pieces come after those of the video.
@@ -31,10 +31,11 @@ Future<String> Function(Backend api, int level, String id, Map scene) musicFile 
 
 Future<String> _musicFile(Backend api, int level, String id, Map scene) async {
   final dir = await Directory('${(await getApplicationSupportDirectory()).path}/scenes').create();
-  return _fetch(api, level, id, File('${dir.path}/$id.m4a'), scene['parts'], scene['music']['parts'], scene['music']['size'], (_) {});
+  return fetchMedia(api, level, id, File('${dir.path}/$id.m4a'), scene['parts'], scene['music']['parts'], scene['music']['size'], (_) {});
 }
 
-Future<String> _fetch(Backend api, int level, String id, File file, int first, int parts, int size, void Function(double) progress) async {
+/// Puts a file of a lecture together from its pieces, and keeps it on this phone.
+Future<String> fetchMedia(Backend api, int level, String id, File file, int first, int parts, int size, void Function(double) progress) async {
   if (await file.exists()) return file.path;
   final tmp = File('${file.path}.part'), out = tmp.openWrite();
   try {

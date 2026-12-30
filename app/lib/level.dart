@@ -6,6 +6,7 @@ import 'backend.dart';
 import 'celebrate.dart';
 import 'course.dart';
 import 'conversation.dart';
+import 'joker.dart';
 import 'sheet.dart';
 import 'theme.dart';
 
@@ -522,6 +523,13 @@ class LessonScreen extends StatelessWidget {
           child: _Tile(
             'Performance', Icons.mic_external_on_outlined,
             onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit, song: true))),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: _Tile(
+            'The Joker', Icons.style_outlined,
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => JokerScreen(api, level, lecture, edit: edit))),
           ),
         ),
       ],

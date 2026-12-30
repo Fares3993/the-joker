@@ -52,3 +52,9 @@ prepares `files/song.mp4` with the models in `files/speech` and logs `TRY` lines
 ## Ranking
 `ranking` without a level adds all levels up (`ranks/{level}`). Students see the first three places and their own; admins see every student,
 those without points last. The honor board on the first page is the top three of all levels together.
+
+## The Joker (cards with sounds)
+The third part of a lecture (`lib/joker.dart`): one picture with numbered cards, saved in the lecture doc as `joker.page` = {picture, spots, sounds};
+`picture` and each sound are files in `media` (`fetchMedia`). `lib/picture.dart` gives the picture the colours of the grades page and finds the
+cards by itself: dark round badges, the framed paper under each, the number read with the shapes in `lib/digits.dart`. An admin can correct a number
+or draw a card by hand. Sound files are chosen with `Sounds.kt`.

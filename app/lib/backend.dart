@@ -74,7 +74,11 @@ class Device {
   /// Writes the sound of a video, 16 bit and one channel. Gives its rate, or null without sound.
   static Future<int?> readSound(String from, String to) => _channel.invokeMethod<int>('readSound', {'from': from, 'to': to});
 
-  /// The length of a video in milliseconds, and a small picture from it.
+  /// Sound files chosen on this phone, copied to where the app can read them.
+  static Future<List<({String path, String name})>> pickSounds() async => [
+    for (final m in await _channel.invokeListMethod<Map>('pickSounds') ?? const <Map>[]) (path: '${m['path']}', name: '${m['name']}'),
+  ];
+
   /// How the app ended last time, in a few words from the phone. Null: nothing went wrong.
   static Future<String?> lastCrash() async {
     try {
@@ -87,6 +91,7 @@ class Device {
   /// Makes a sound file (AAC) from [from], 16 bit sound with one channel.
   static Future<void> writeSound(String from, int rate, String to) => _channel.invokeMethod<void>('writeSound', {'from': from, 'rate': rate, 'to': to});
 
+  /// The length of a video in milliseconds, and a small picture from it.
   static Future<({int length, Uint8List? picture})> poster(String path) async {
     final m = (await _channel.invokeMapMethod<String, dynamic>('poster', path))!;
     return (length: m['length'] as int, picture: m['picture'] as Uint8List?);
