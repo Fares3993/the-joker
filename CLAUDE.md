@@ -23,7 +23,7 @@
 `app/lib/paper.dart` draws the teacher's paper (`record.jpg`, 1024x1536) with the grades written on it. Holes are
 `sheets/{uid}_{level}.lectures.{n}.holes.{id} = {points, at: [x, y, ...]}` in paper pixels; points come off the lecture total.
 Pictures: `assets/images/holes/{kind}_{size}.webp`, kind 1-5 picked from the place, so it is the same on every phone.
-Only admins make or remove holes (hidden for students, and refused by the rules).
+At most 50 points (`mostHoles`) can go from one lecture. Only admins make or remove holes (hidden for students, and refused by the rules).
 
 ## Downloading an update
 `UpdateDownload.instance` (`app/lib/update.dart`) belongs to the app, not to a screen: closing the sheet does not stop it.

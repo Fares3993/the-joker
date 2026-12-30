@@ -427,7 +427,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   }
 
   Future<void> _makeHole() async {
-    final points = await askHole(context);
+    final points = await askHole(context, lostIn(_saved));
     if (points == null || !mounted) return;
     final id = '${DateTime.now().millisecondsSinceEpoch}', at = freeSpots(holesFor(points), _saved, Random());
     // The pen comes at once; it does not wait for the internet.
@@ -529,7 +529,11 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   }
 
   Widget? _bottom() {
-    if (!_editing) return sheet.admin ? OutlinedButton(onPressed: _busy || _fresh != null ? null : _makeHole, child: const Text('Make a hole')) : null;
+    if (!_editing) {
+      if (!sheet.admin) return null;
+      final full = lostIn(_shown) >= mostHoles;
+      return OutlinedButton(onPressed: _busy || _fresh != null || full ? null : _makeHole, child: Text(full ? 'No more holes: $mostHoles points at most' : 'Make a hole'));
+    }
     return Row(children: [
       Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Cancel'))),
       const SizedBox(width: 10),

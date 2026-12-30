@@ -106,6 +106,9 @@ List<(int, List<Map>)> places(List<Map> students) {
 
 num gradesTotal(Map lecture) => (lecture['grades'] as Map? ?? const {}).values.fold(0, (s, g) => s + (g as num));
 
+/// The most that holes can take off one lecture.
+const mostHoles = 50;
+
 /// Points taken off with holes in the paper.
 int lostIn(Map lecture) => (lecture['holes'] as Map? ?? const {}).values.fold(0, (s, h) => s + (h['points'] as int));
 

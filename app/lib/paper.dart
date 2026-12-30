@@ -422,13 +422,15 @@ void _paintPen(Canvas c, Offset tip, double far) {
 }
 
 /// Choosing how many marks a student loses. Gives the number, or null.
-Future<int?> askHole(BuildContext context) => showModalBottomSheet<int>(
+/// [lost] is what the holes of this lecture take off already.
+Future<int?> askHole(BuildContext context, int lost) => showModalBottomSheet<int>(
   context: context, backgroundColor: card, isScrollControlled: true, showDragHandle: true,
-  builder: (_) => const _HoleSheet(),
+  builder: (_) => _HoleSheet(mostHoles - lost),
 );
 
 class _HoleSheet extends StatefulWidget {
-  const _HoleSheet();
+  const _HoleSheet(this.left);
+  final int left;
   @override
   State<_HoleSheet> createState() => _HoleSheetState();
 }
@@ -442,17 +444,17 @@ class _HoleSheetState extends State<_HoleSheet> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Make a hole', style: title(23)),
         const SizedBox(height: 6),
-        const Text('Choose the points to take off this lecture.', style: TextStyle(fontSize: 15, height: 1.4, color: soft)),
+        Text(widget.left < mostHoles ? 'Up to ${widget.left} more points can go from this lecture.' : 'Choose the points to take off this lecture.', style: const TextStyle(fontSize: 15, height: 1.4, color: soft)),
         const SizedBox(height: 16),
         GridView.count(
           crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.9,
           children: [
-            for (var n = 5; n <= 50; n += 5)
+            for (var n = 5; n <= mostHoles; n += 5)
               Semantics(
-                button: true, selected: _points == n, label: '$n points', excludeSemantics: true,
+                button: true, enabled: n <= widget.left, selected: _points == n, label: '$n points', excludeSemantics: true,
                 child: GestureDetector(
-                  onTap: () => setState(() => _points = n),
-                  child: Container(
+                  onTap: n > widget.left ? null : () => setState(() => _points = n),
+                  child: Opacity(opacity: n > widget.left ? .28 : 1, child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(12), color: const Color(0xFFF8E6C8),
                       border: Border.all(width: 3, color: _points == n ? const Color(0xFFD02A3A) : const Color(0xFFF8E6C8)),
@@ -462,7 +464,7 @@ class _HoleSheetState extends State<_HoleSheet> {
                       FittedBox(child: Text('−$n', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ink))),
                       const SizedBox(height: 4),
                     ]),
-                  ),
+                  )),
                 ),
               ),
           ],
