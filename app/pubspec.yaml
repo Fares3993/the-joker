@@ -76,6 +76,7 @@ flutter:
     - assets/images/record.jpg
     - assets/images/teacher.webp
     - assets/images/holes/
+    - assets/images/puzzle/
     - assets/images/levels/
   fonts:
     - family: Cinzel

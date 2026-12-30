@@ -51,7 +51,7 @@ prepares `files/song.mp4` with the models in `files/speech` and logs `TRY` lines
 
 ## Ranking
 `ranking` without a level adds all levels up (`ranks/{level}`). Students see the first three places and their own; admins see every student,
-those without points last. The honor board on the first page is the top three of all levels together.
+those without points last. The honor board (a tab of the student, with Levels and Dedication) is the top three of all levels together.
 
 ## Levels page
 Admins edit or delete a level with a long press. A deleted level stays 30 days in `settings/levels` under `deleted` (`withoutLevel`, `withLevelBack`
@@ -71,3 +71,7 @@ or draw a card by hand. Sound files are chosen with `Sounds.kt`.
 
 ## Lines under a video
 `WholeList` (`lib/whole.dart`): the owner does not want lines cut by the video. A line that no longer fits shrinks away, and the list always stops with a whole line on top.
+
+## Puzzle
+`lib/puzzle.dart`: word searches by (level ID, lecture) in `_puzzles`, pictures in `assets/images/puzzle/<word>.webp`. The card shows only in lectures that have one.
+A test checks that every word is really in the letters: the book's own page missed two. Found words stay on the phone (`saveParts`).

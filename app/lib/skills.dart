@@ -9,7 +9,8 @@ import 'theme.dart';
 enum Skill {
   conversation('Conversation', 'Take a part and talk', [Color(0xFF123F55), Color(0xFF2F8C93)]),
   performance('Performance', 'Choose your lines and sing', [Color(0xFF3A0F4A), Color(0xFFA62A63)]),
-  joker('The Joker', 'Tap a card and hear it', [Color(0xFF5A1010), Color(0xFFC9632B)]);
+  joker('The Joker', 'Tap a card and hear it', [Color(0xFF5A1010), Color(0xFFC9632B)]),
+  puzzle('Puzzle', 'Collect the hidden words', [Color(0xFF1D3B2A), Color(0xFF5E9A56)]);
 
   const Skill(this.label, this.about, this.colors);
   final String label, about;
@@ -84,7 +85,31 @@ class SkillPainter extends CustomPainter {
         _performance(canvas);
       case Skill.joker:
         _joker(canvas);
+      case Skill.puzzle:
+        _puzzle(canvas);
     }
+  }
+
+  void _puzzle(Canvas c) {
+    c.drawCircle(const Offset(160, 84), 70, _fill(const Color(0x33FFE9B8)));
+    const rows = ['KWGO', 'PLAY', 'EBUS'];
+    for (var y = 0; y < 3; y++) {
+      for (var x = 0; x < 4; x++) {
+        final on = y == 1, r = RRect.fromRectAndRadius(Rect.fromLTWH(92 + x * 34, 30 + y * 34 - (on ? 3 : 0), 30, 30), const Radius.circular(7));
+        c
+          ..drawRRect(r.shift(const Offset(0, 3)), _fill(const Color(0x55000000)))
+          ..drawRRect(r, _fill(on ? gold : cream));
+        final t = TextPainter(text: TextSpan(text: rows[y][x], style: TextStyle(fontFamily: 'Plex', fontSize: 19, height: 1, fontWeight: FontWeight.w700, color: on ? ink : wine)), textDirection: TextDirection.ltr)..layout();
+        t.paint(c, r.center - Offset(t.width / 2, t.height / 2));
+        t.dispose();
+      }
+    }
+    // The magnifying glass of the book's page.
+    c
+      ..drawLine(const Offset(205, 122), const Offset(224, 143), Paint()..color = const Color(0xFF6B3A1E)..strokeWidth = 10..strokeCap = StrokeCap.round)
+      ..drawCircle(const Offset(188, 104), 24, _fill(const Color(0x40FFFFFF)))
+      ..drawCircle(const Offset(188, 104), 24, Paint()..color = const Color(0xFFE8D9B0)..style = PaintingStyle.stroke..strokeWidth = 5)
+      ..drawArc(Rect.fromCircle(center: const Offset(188, 104), radius: 16), 3.4, 1.1, false, Paint()..color = const Color(0xCCFFFFFF)..style = PaintingStyle.stroke..strokeWidth = 4..strokeCap = StrokeCap.round);
   }
 
   void _conversation(Canvas c) {

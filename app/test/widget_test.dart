@@ -26,6 +26,7 @@ import 'package:the_joker/cartoon.dart';
 import 'package:the_joker/conversation.dart';
 import 'package:the_joker/paper.dart';
 import 'package:the_joker/places.dart';
+import 'package:the_joker/puzzle.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/sheet.dart';
@@ -894,7 +895,11 @@ void main() {
     b.ranks[1] = [for (final r in _ranking) {...r, 'user_id': switch (r['user_id']) { 'student' => 'x', 'f' => 'student', final id => id }}];
     b.ranks[2] = [{'user_id': 'e', 'name': 'Laila Hany Fouad', 'student_no': 1005, 'points': 100}];
     await start(t, b);
+    await t.tap(find.text('Honor board'));
+    await settle(t);
     expect(find.text('130.5'), findsOneWidget, reason: 'both levels');
+    await t.tap(find.text('Levels'));
+    await settle(t);
     await t.ensureVisible(find.text('Roots'));
     await settle(t);
     await t.tap(find.text('Roots'));
@@ -938,9 +943,16 @@ void main() {
 
     expect(find.text('45 of 100 points'), findsOneWidget);
     expect(find.text('55 more to open Steps'), findsOneWidget);
-    expect(find.text('Honor board'), findsOneWidget);
+    expect(find.text('Laila Hany Fouad'), findsNothing, reason: 'the honor board has its own tab');
+    await t.tap(find.text('Honor board'));
+    await settle(t);
     expect(find.text('Laila Hany Fouad'), findsOneWidget);
     expect(find.text('Karim Adel Salah'), findsNothing, reason: 'fourth');
+    await shot(t, '66-honor-board');
+    // The phone's back button returns to the levels.
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Your levels'), findsOneWidget);
     await t.runAsync(() async {
       for (final l in levelsOf(null)) {
         await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
@@ -1917,10 +1929,10 @@ void main() {
     expect(find.byType(JokerScreen), findsOneWidget);
   });
 
-  testWidgets('the dedication opens from the first page and fits a small phone too', (t) async {
+  testWidgets('the tabs of a student fit small phones too', (t) async {
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
-    for (final (size, scale, name) in [(const Size(780, 1688), 1.0, ''), (const Size(640, 1136), 1.6, '-small'), (const Size(780, 3000), 1.0, '-long')]) {
+    for (final (size, scale, name) in [(const Size(780, 1688), 1.0, ''), (const Size(640, 1136), 1.6, '-small'), (const Size(780, 3300), 1.0, '-long')]) {
       t.view
         ..physicalSize = size
         ..devicePixelRatio = 2;
@@ -1931,6 +1943,11 @@ void main() {
       await t.runAsync(() => precacheImage(const AssetImage('assets/images/teacher.webp'), home));
       await settle(t);
       await shot(t, '63-home-dedication$name');
+      await t.tap(find.text('Honor board'));
+      await settle(t);
+      expect(find.textContaining('Nobody has points yet'), findsOneWidget);
+      expect(t.takeException(), null);
+      await shot(t, '67-honor-empty$name');
       await t.tap(find.text('Dedication'));
       await settle(t);
       expect(find.text('老虎老师'), findsOneWidget);
@@ -1940,11 +1957,125 @@ void main() {
       await settle(t);
       expect(t.takeException(), null);
       await shot(t, '65-dedication-end$name');
-      await t.tap(find.byType(BackButton, skipOffstage: false), warnIfMissed: false);
-      await settle(t);
     }
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('puzzle: letters are dragged together into words, and found words stay', (t) async {
+    final kept = <String, List<int>>{}, oldLoad = loadParts, oldSave = saveParts;
+    loadParts = (id) async => kept[id];
+    saveParts = (id, all) async => kept[id] = all;
+    addTearDown(() { loadParts = oldLoad; saveParts = oldSave; });
+    addTearDown(t.view.reset);
+    t.view
+      ..physicalSize = const Size(780, 1688)
+      ..devicePixelRatio = 2;
+    final puzzle = puzzleOf(1, 1)!, rows = puzzle.rows, level = levelsOf(null).first;
+    expect(puzzleOf(1, 2), null);
+    // Every word is really there.
+    (Cell, Cell) place(String word) {
+      for (var y = 0; y < rows.length; y++) {
+        final x = rows[y].indexOf(word.toUpperCase());
+        if (x >= 0) return (Cell(x, y), Cell(x + word.length - 1, y));
+      }
+      throw StateError('$word is not in the letters');
+    }
+    expect({for (final r in rows) r.length}, {12});
+    for (final w in puzzle.words) {
+      place(w);
+    }
+    await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: LessonScreen(FakeBackend(), level, 2)));
+    await settle(t);
+    expect(find.text('Puzzle'), findsNothing, reason: 'only in the first lecture');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), theme: jokerTheme(), home: LessonScreen(FakeBackend(), level, 1)));
+    await settle(t);
+    await shot(t, '68-lecture-puzzle');
+    await t.scrollUntilVisible(find.text('Puzzle'), 100);
+    await t.tap(find.text('Puzzle'));
+    await settle(t);
+    await t.runAsync(() async {
+      for (final w in [...puzzle.pictures, 'winner']) {
+        await precacheImage(AssetImage('assets/images/puzzle/${w.toLowerCase()}.webp'), t.element(find.byType(PuzzleScreen)));
+      }
+    });
+    await settle(t);
+    await shot(t, '69-puzzle');
+    final grid = find.bySemanticsLabel(RegExp('^Letters'));
+    Offset at(Cell c) {
+      final r = t.getRect(grid);
+      return r.topLeft + Offset((c.x + .5) * r.width / 12, (c.y + .5) * r.height / 10);
+    }
+    Future<TestGesture> drag(Cell a, Cell b) async {
+      final g = await t.startGesture(at(a));
+      for (var i = 1; i <= 6; i++) {
+        await g.moveTo(Offset.lerp(at(a), at(b), i / 6)! + const Offset(2, 5));
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      return g;
+    }
+    // A finger that goes down in the grid does not move the page.
+    final page = Scrollable.of(t.element(grid)).position;
+    var g = await drag(const Cell(0, 9), const Cell(0, 0));
+    expect(page.pixels, 0);
+    await g.up();
+    await t.pump(const Duration(milliseconds: 60));
+    await shot(t, '70-puzzle-wrong');
+    await settle(t);
+    expect(kept, isEmpty);
+    expect(find.text('Drag over the letters to collect a word.'), findsOneWidget);
+    // Half a word is no word.
+    g = await drag(const Cell(0, 0), const Cell(3, 0));
+    await g.up();
+    await settle(t);
+    expect(kept, isEmpty);
+    for (final w in puzzle.words.take(6)) {
+      final (a, b) = place(w);
+      // From the end as well as from the start.
+      g = w == 'Agree' ? await drag(b, a) : await drag(a, b);
+      await g.up();
+      await settle(t);
+    }
+    expect(kept.values.single.length, 18);
+    final (a, b) = place('Clever');
+    g = await drag(a, Cell(b.x - 1, b.y));
+    await shot(t, '71-puzzle-collect');
+    await g.moveTo(at(b));
+    await g.up();
+    await settle(t);
+    await shot(t, '72-puzzle-found');
+    // Found words are still there the next time.
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.text('Puzzle'));
+    await settle(t);
+    expect(find.text('7 of 15 words found'), findsOneWidget);
+    for (final w in puzzle.words.skip(7)) {
+      final (a, b) = place(w);
+      g = await drag(a, b);
+      await g.up();
+      await settle(t);
+    }
+    await t.pump(const Duration(seconds: 1));
+    await settle(t);
+    expect(find.text('You found all 15 words.'), findsOneWidget);
+    await shot(t, '73-puzzle-won');
+    await t.tap(find.text('Play again'));
+    await settle(t);
+    expect(find.text('Drag over the letters to collect a word.'), findsOneWidget);
+    expect(kept.values.single, isEmpty);
+    await t.tap(find.bySemanticsLabel('Picture of a word').first);
+    await settle(t);
+    expect(find.text('Which word is it?'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    // Large writing on a small phone.
+    t.view.physicalSize = const Size(640, 1136);
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: PuzzleScreen(puzzle, 'x')));
+    await settle(t);
+    expect(t.takeException(), null);
+    await shot(t, '74-puzzle-small');
   });
 
   test('a deleted level can come back for 30 days', () {

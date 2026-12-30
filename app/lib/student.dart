@@ -295,6 +295,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
   List<Level> get levels => widget.levels;
   Set<int> get open => widget.open;
   num _points(Level l) => widget.points[l.id] ?? 0;
@@ -337,33 +338,44 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final u = widget.update, lastDone = levels.where(_done).lastOrNull;
-    return Scaffold(
-      body: Column(children: [
-        if (u != null) UpdateBanner(update: u, top: true),
-        Expanded(child: MediaQuery.removePadding(context: context, removeTop: u != null, child: Builder(builder: (context) {
-          final safe = MediaQuery.paddingOf(context);
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, safe.top + 20, 20, safe.bottom + 24),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _header(context),
-              const SizedBox(height: 22),
-              const DedicationCard(),
-              const SizedBox(height: 28),
-              HonorBoard(widget.api),
-              Text('Your levels', style: title(27)),
-              const SizedBox(height: 18),
-              if (levels.isEmpty) const Text('No levels yet.', style: _body),
-              for (final l in levels)
-                LevelCard(
-                  l, open: open.contains(l.id), done: _done(l), newest: l == lastDone, goal: l.goal == null ? null : GoalBar(l, _next(l), _points(l)),
-                  onTap: () => open.contains(l.id)
-                      ? _show(LevelScreen(_record(l), _points(l)))
-                      : _done(l) ? _show(_congratulations(l)) : toast(context, '${l.name} is still locked.'),
-                ),
-            ]),
-          );
-        }))),
-      ]),
+    // The phone's back button goes to the levels first, then out.
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (gone, _) { if (!gone) setState(() => _tab = 0); },
+      child: Scaffold(
+        body: Column(children: [
+          if (u != null) UpdateBanner(update: u, top: true),
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: u != null, child: IndexedStack(index: _tab, sizing: StackFit.expand, children: [
+            Builder(builder: (context) => SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 20, 20, 24),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _header(context),
+                const SizedBox(height: 28),
+                Text('Your levels', style: title(27)),
+                const SizedBox(height: 18),
+                if (levels.isEmpty) const Text('No levels yet.', style: _body),
+                for (final l in levels)
+                  LevelCard(
+                    l, open: open.contains(l.id), done: _done(l), newest: l == lastDone, goal: l.goal == null ? null : GoalBar(l, _next(l), _points(l)),
+                    onTap: () => open.contains(l.id)
+                        ? _show(LevelScreen(_record(l), _points(l)))
+                        : _done(l) ? _show(_congratulations(l)) : toast(context, '${l.name} is still locked.'),
+                  ),
+              ]),
+            )),
+            HonorBoard(widget.api),
+            const DedicationTab(),
+          ]))),
+        ]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.layers_outlined), selectedIcon: Icon(Icons.layers), label: 'Levels'),
+            NavigationDestination(icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events), label: 'Honor board'),
+            NavigationDestination(icon: Icon(Icons.favorite_outline), selectedIcon: Icon(Icons.favorite), label: 'Dedication'),
+          ],
+        ),
+      ),
     );
   }
 

@@ -16,42 +16,9 @@ const _poem = [
 ];
 const _photo = AssetImage('assets/images/teacher.webp');
 
-/// The way to the dedication, on the student's first page.
-class DedicationCard extends StatelessWidget {
-  const DedicationCard({super.key});
-  @override
-  Widget build(BuildContext context) => Material(
-    color: card, clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF9C7440))),
-    child: InkWell(
-      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DedicationScreen())),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-        child: Row(children: [
-          Container(
-            width: 58, height: 58, padding: const EdgeInsets.all(2),
-            decoration: const BoxDecoration(shape: BoxShape.circle, color: gold),
-            // Only the face: the drawing is made larger than the circle.
-            child: const ClipOval(child: OverflowBox(
-              maxWidth: 86, maxHeight: 164.5, alignment: Alignment(.42, -1),
-              child: Image(image: _photo, width: 86, height: 164.5, fit: BoxFit.cover),
-            )),
-          ),
-          const SizedBox(width: 14),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Dedication', style: title(20)),
-            const SizedBox(height: 4),
-            const Text('A word of thanks to a teacher', style: TextStyle(fontSize: 14, color: soft)),
-          ])),
-          const Icon(Icons.chevron_right, color: gold),
-        ]),
-      ),
-    ),
-  );
-}
-
-class DedicationScreen extends StatelessWidget {
-  const DedicationScreen({super.key});
+/// A tab of the student's first page.
+class DedicationTab extends StatelessWidget {
+  const DedicationTab({super.key});
 
   static Widget _arabic(String text, {double size = 21, Color color = cream, bool bold = false}) => FittedBox(
     fit: BoxFit.scaleDown,
@@ -60,46 +27,44 @@ class DedicationScreen extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SingleChildScrollView(
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 36),
-      child: Column(children: [
-        const StageTop('Dedication', back: true),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(children: [
-            _arabic('إلى', size: 28, color: soft),
-            const SizedBox(height: 4),
-            const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
-              _Leaf(), SizedBox(width: 14),
-              Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 46, height: 1.25, letterSpacing: 4, color: gold)),
-              SizedBox(width: 10), _Leaf(flip: true),
-            ])),
-            const _Line(),
-            for (final l in _thanks) _arabic(l, size: 22),
-            const SizedBox(height: 26),
-            const _Portrait(),
-            const SizedBox(height: 28),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              width: double.infinity,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
-                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), card]),
-              ),
-              child: Column(children: [
-                for (final (i, (a, b)) in _poem.indexed) ...[
-                  if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 9), child: _Gem()),
-                  _arabic(a, size: 23, bold: true),
-                  _arabic(b, size: 23, color: gold, bold: true),
-                ],
-              ]),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 36),
+    child: Column(children: [
+      const StageTop('Dedication'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(children: [
+          _arabic('إلى', size: 28, color: soft),
+          const SizedBox(height: 4),
+          const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
+            _Leaf(), SizedBox(width: 14),
+            Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 46, height: 1.25, letterSpacing: 4, color: gold)),
+            SizedBox(width: 10), _Leaf(flip: true),
+          ])),
+          const _Line(),
+          for (final l in _thanks) _arabic(l, size: 22),
+          const SizedBox(height: 26),
+          const _Portrait(),
+          const SizedBox(height: 28),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
+              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), card]),
             ),
-            const _Line(),
-          ]),
-        ),
-      ]),
-    ),
+            child: Column(children: [
+              for (final (i, (a, b)) in _poem.indexed) ...[
+                if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 9), child: _Gem()),
+                _arabic(a, size: 23, bold: true),
+                _arabic(b, size: 23, color: gold, bold: true),
+              ],
+            ]),
+          ),
+          const _Line(),
+        ]),
+      ),
+    ]),
   );
 }
 

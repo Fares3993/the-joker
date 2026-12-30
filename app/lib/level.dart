@@ -7,6 +7,7 @@ import 'celebrate.dart';
 import 'course.dart';
 import 'conversation.dart';
 import 'joker.dart';
+import 'puzzle.dart';
 import 'sheet.dart';
 import 'skills.dart';
 import 'theme.dart';
@@ -320,7 +321,8 @@ class HonorBoard extends StatefulWidget {
 }
 
 class HonorBoardState extends State<HonorBoard> {
-  List<(int, List<Map>)> _top = [];
+  List<(int, List<Map>)>? _top;
+  String? _error;
   DateTime _next = DateTime(0);
 
   @override
@@ -341,44 +343,76 @@ class HonorBoardState extends State<HonorBoard> {
     _next = DateTime.now().add(const Duration(minutes: 2));
     try {
       final all = places([...await widget.api.call('ranking', {'p_level': null}) as List]);
-      if (mounted) setState(() => _top = [...all.take(3)]);
-    } catch (_) {
-      _next = DateTime(0); // the page is fine without it
+      if (mounted) setState(() { _top = [...all.take(3)]; _error = null; });
+    } catch (e) {
+      _next = DateTime(0);
+      if (mounted && _top == null) setState(() => _error = errorText(e));
     }
   }
 
   @override
-  Widget build(BuildContext context) => _top.isEmpty ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Text('Honor board', style: title(27)),
-    const SizedBox(height: 14),
-    Material(
-      color: card, clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF9C7440))),
+  Widget build(BuildContext context) {
+    final top = _top;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 28),
       child: Column(children: [
-        for (final (n, who) in _top) ...[
-          if (n > 1) const Divider(height: 1, color: cardLine),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(children: [
-              Crown(n, size: 34),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  for (final s in who)
-                    Text.rich(TextSpan(text: '${s['name']}', children: [
-                      if (s['user_id'] == widget.api.userId) const TextSpan(text: '  You', style: TextStyle(fontSize: 14, color: gold)),
-                    ]), style: const TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w600)),
-                ]),
-              ),
-              const SizedBox(width: 12),
-              Text(gradeText(who.first['points']), style: title(20, crownColors[n - 1])),
-            ]),
-          ),
-        ],
+        const StageTop('Honor board'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(children: [
+            const Text('The first three of all levels', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: soft)),
+            const SizedBox(height: 26),
+            if (top == null) ...[
+              const SizedBox(height: 30),
+              if (_error == null) const CircularProgressIndicator() else ...[Text(_error!, textAlign: TextAlign.center), TextButton(onPressed: load, child: const Text('Try again'))],
+            ] else ...[
+              _Podium(top),
+              const SizedBox(height: 26),
+              if (top.isEmpty) const Text('Nobody has points yet. The first place is waiting for you.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.5)),
+              for (final (n, who) in top) Padding(padding: const EdgeInsets.only(bottom: 12), child: PlaceCard(n, who, me: widget.api.userId)),
+            ],
+          ]),
+        ),
       ]),
-    ),
-    const SizedBox(height: 28),
-  ]);
+    );
+  }
+}
+
+/// Three steps with a crown over each; the first in the middle and highest.
+class _Podium extends StatelessWidget {
+  const _Podium(this.top);
+  final List<(int, List<Map>)> top;
+
+  Widget _step(int n) {
+    final who = top.where((p) => p.$1 == n).firstOrNull?.$2, color = crownColors[n - 1];
+    return Expanded(child: Opacity(
+      opacity: who == null ? .35 : 1,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Crown(n, size: n == 1 ? 62 : 46),
+        const SizedBox(height: 8),
+        SizedBox(height: 24, child: FittedBox(fit: BoxFit.scaleDown, child: Text(
+          who == null ? '' : '${'${who.first['name']}'.split(' ').first}${who.length > 1 ? ' +${who.length - 1}' : ''}',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ))),
+        const SizedBox(height: 8),
+        Container(
+          height: const [118.0, 86.0, 62.0][n - 1], alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            border: Border(top: BorderSide(color: color, width: 4)),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(wine, color, n == 1 ? .25 : .1)!, const Color(0xFF3A1019)]),
+          ),
+          child: FittedBox(child: Text('$n', style: title(n == 1 ? 46 : 34, color))),
+        ),
+      ]),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: Column(children: [
+    Row(crossAxisAlignment: CrossAxisAlignment.end, children: [_step(2), const SizedBox(width: 6), _step(1), const SizedBox(width: 6), _step(3)]),
+    Container(height: 5, decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), gradient: const LinearGradient(colors: [Color(0x00F0C067), gold, Color(0x00F0C067)]))),
+  ]));
 }
 
 /// One place of a ranking and who shares it. [place] is null for no points yet.
@@ -507,20 +541,22 @@ class LessonScreen extends StatelessWidget {
     Skill.conversation => ConversationScreen(api, level, lecture, edit: edit),
     Skill.performance => ConversationScreen(api, level, lecture, edit: edit, song: true),
     Skill.joker => JokerScreen(api, level, lecture, edit: edit),
+    Skill.puzzle => PuzzleScreen(puzzleOf(level.id, lecture)!, 'puzzle-${level.id}-$lecture'),
   };
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context), edge = MediaQuery.paddingOf(context);
-    // The three cards share what the curtain leaves of the screen.
-    final height = ((screen.height - edge.vertical - 250) / Skill.values.length - 14).clamp(126.0, 190.0);
+    final parts = [for (final s in Skill.values) if (s != Skill.puzzle || puzzleOf(level.id, lecture) != null) s];
+    // The cards share what the curtain leaves of the screen.
+    final height = ((screen.height - edge.vertical - 250) / parts.length - 14).clamp(116.0, 190.0);
     return Scaffold(
       body: ListView(
         padding: EdgeInsets.only(bottom: edge.bottom + 12),
         children: [
           StageTop('Lecture $lecture', above: 'Level ${level.number}: ${level.name}', back: true),
           const SizedBox(height: 14),
-          for (final s in Skill.values)
+          for (final s in parts)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
               child: SkillCard(s, height: height, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _page(s)))),
