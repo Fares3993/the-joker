@@ -1,7 +1,7 @@
 {
- "version_code": 34,
- "version_name": "1.2.9",
- "notes": "New cartoon people, children too, drawn more like real life. A picture for each part of a lecture. Lines stay clear of the video.",
- "sha256": "ae48bdcb50f0066805a2de302ce5731551fbd11ab193b7e4482fb60634d9ed25",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.9.apk"
+ "version_code": 35,
+ "version_name": "1.3.0",
+ "notes": "A word puzzle in Lecture 1: drag the letters together. New tabs for levels, the honor board and the dedication.",
+ "sha256": "2098fd0c3bb95de498e009fd91a19c21af53afd24b73f4ef73bb368b189d057f",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.3.0.apk"
 }
