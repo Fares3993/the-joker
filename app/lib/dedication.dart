@@ -26,55 +26,60 @@ class DedicationTab extends StatelessWidget {
       style: TextStyle(fontFamily: 'Amiri', fontSize: size, height: 1.75, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
   );
 
+  // One screen without scrolling: drawn 372 wide, and made smaller where the phone is short.
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 36),
-    child: Column(children: [
-      const StageTop('Dedication'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(children: [
-          _arabic('إلى', size: 28, color: soft),
-          const SizedBox(height: 4),
-          const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
-            _Leaf(), SizedBox(width: 14),
-            Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 46, height: 1.25, letterSpacing: 4, color: gold)),
-            SizedBox(width: 10), _Leaf(flip: true),
-          ])),
-          const _Line(),
-          for (final l in _thanks) _arabic(l, size: 22),
-          const SizedBox(height: 26),
-          const _Portrait(),
-          const SizedBox(height: 28),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
-              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), card]),
-            ),
-            child: Column(children: [
-              for (final (i, (a, b)) in _poem.indexed) ...[
-                if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 9), child: _Gem()),
-                _arabic(a, size: 23, bold: true),
-                _arabic(b, size: 23, color: gold, bold: true),
-              ],
+  Widget build(BuildContext context) => MediaQuery.withNoTextScaling(child: Stack(fit: StackFit.expand, children: [
+    Positioned(top: 0, left: 0, right: 0, child: Curtains(height: MediaQuery.paddingOf(context).top + 92)),
+    SafeArea(bottom: false, child: Column(children: [
+      SizedBox(height: 62, child: Center(child: Text('Dedication', style: title(25)))),
+      Expanded(child: LayoutBuilder(builder: (_, box) => FittedBox(child: SizedBox(
+        width: 372, height: max(600, box.maxHeight * 372 / box.maxWidth),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
+          child: Column(children: [
+            _arabic('إلى', size: 23, color: soft),
+            const Row(mainAxisSize: MainAxisSize.min, children: [
+              _Leaf(), SizedBox(width: 14),
+              Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 40, height: 1.2, letterSpacing: 4, color: gold)),
+              SizedBox(width: 10), _Leaf(flip: true),
             ]),
-          ),
-          const _Line(),
-        ]),
-      ),
-    ]),
-  );
+            const _Line(),
+            for (final l in _thanks) _arabic(l, size: 20),
+            const SizedBox(height: 14),
+            Expanded(child: Row(children: [
+              const _Portrait(158),
+              const SizedBox(width: 10),
+              Expanded(child: Container(
+                height: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
+                  gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), card]),
+                ),
+                // All verses in one size.
+                child: FittedBox(child: Column(children: [
+                  for (final (i, (a, b)) in _poem.indexed) ...[
+                    if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 11), child: _Gem()),
+                    _arabic(a, size: 23, bold: true),
+                    _arabic(b, size: 23, color: gold, bold: true),
+                  ],
+                ])),
+              )),
+            ])),
+          ]),
+        ),
+      )))),
+    ])),
+  ]));
 }
 
 /// The teacher in an arched gold frame, like a door on a stage.
 class _Portrait extends StatelessWidget {
-  const _Portrait();
+  const _Portrait(this.width);
+  final double width;
   static BorderRadius _arch(double r) => BorderRadius.vertical(top: Radius.circular(r), bottom: const Radius.circular(12));
   @override
   Widget build(BuildContext context) {
-    final w = min(230.0, MediaQuery.sizeOf(context).width * .62);
+    final w = width - 17; // without the frame
     return Semantics(
       image: true, label: 'Drawing of the teacher',
       child: Container(
@@ -109,7 +114,7 @@ class _Line extends StatelessWidget {
   const _Line();
   @override
   Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 18),
+    padding: EdgeInsets.symmetric(vertical: 8),
     child: SizedBox(width: 250, height: 22, child: CustomPaint(painter: _LinePainter())),
   );
 }

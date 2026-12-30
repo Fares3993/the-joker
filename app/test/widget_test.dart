@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -26,6 +27,7 @@ import 'package:the_joker/cartoon.dart';
 import 'package:the_joker/conversation.dart';
 import 'package:the_joker/paper.dart';
 import 'package:the_joker/places.dart';
+import 'package:the_joker/dedication.dart';
 import 'package:the_joker/puzzle.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
@@ -1932,7 +1934,7 @@ void main() {
   testWidgets('the tabs of a student fit small phones too', (t) async {
     addTearDown(t.view.reset);
     addTearDown(t.platformDispatcher.clearAllTestValues);
-    for (final (size, scale, name) in [(const Size(780, 1688), 1.0, ''), (const Size(640, 1136), 1.6, '-small'), (const Size(780, 3300), 1.0, '-long')]) {
+    for (final (size, scale, name) in [(const Size(780, 1688), 1.0, ''), (const Size(640, 1136), 1.6, '-small'), (const Size(824, 1824), 1.0, '-long')]) {
       t.view
         ..physicalSize = size
         ..devicePixelRatio = 2;
@@ -1953,10 +1955,9 @@ void main() {
       expect(find.text('老虎老师'), findsOneWidget);
       expect(t.takeException(), null);
       await shot(t, '64-dedication$name');
-      await t.ensureVisible(find.text('وما عرَف الفكرُ طريق سناها'));
-      await settle(t);
-      expect(t.takeException(), null);
-      await shot(t, '65-dedication-end$name');
+      // The last verse is on the same screen, over the tabs.
+      expect(t.getRect(find.text('وما عرَف الفكرُ طريق سناها')).bottom, lessThan(t.getRect(find.byType(NavigationBar)).top));
+      expect(find.descendant(of: find.byType(DedicationTab), matching: find.byType(Scrollable)), findsNothing);
     }
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));
@@ -1972,7 +1973,6 @@ void main() {
       ..physicalSize = const Size(780, 1688)
       ..devicePixelRatio = 2;
     final puzzle = puzzleOf(1, 1)!, rows = puzzle.rows, level = levelsOf(null).first;
-    expect(puzzleOf(1, 2), null);
     // Every word is really there.
     (Cell, Cell) place(String word) {
       final all = [
@@ -1986,9 +1986,6 @@ void main() {
     expect({for (final r in rows) r.length}, {12});
     final ways = [for (final w in puzzle.words) if (place(w) case (final a, final b)) a.y == b.y ? 'across' : a.x == b.x ? 'down' : 'diagonal'];
     expect([for (final k in ['across', 'down', 'diagonal']) ways.where((w) => w == k).length], [5, 5, 5]);
-    await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: LessonScreen(FakeBackend(), level, 2)));
-    await settle(t);
-    expect(find.text('Puzzle'), findsNothing, reason: 'only in the first lecture');
     await t.pumpWidget(MaterialApp(key: UniqueKey(), theme: jokerTheme(), home: LessonScreen(FakeBackend(), level, 1)));
     await settle(t);
     await shot(t, '68-lecture-puzzle');
@@ -2078,6 +2075,140 @@ void main() {
     await settle(t);
     expect(t.takeException(), null);
     await shot(t, '74-puzzle-small');
+  });
+
+  test('the app hides any words an admin writes, in three directions', () {
+    const lists = [
+      ['cat', 'dog', 'sun'],
+      ['go', 'am', 'is', 'we', 'was', 'saw', 'level', 'hello', 'class'],
+      ['hunt', 'hunter', 'ice-cream', "don't", 'understand', 'communicate', 'conversation'],
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'January', 'February', 'March', 'April', 'August', 'September', 'October', 'November', 'December', 'week', 'month', 'year', 'today'],
+      ['Afraid', 'Agree', 'Angry', 'Arrive', 'Attack', 'Bottom', 'Clever', 'Cruel', 'Finally', 'Hide', 'Hunt', 'Lot', 'Middle', 'Pleased', 'Promise'],
+    ];
+    for (final words in lists) {
+      for (var seed = 0; seed < 25; seed++) {
+        final watch = Stopwatch()..start(), p = makePuzzle(words, Random(seed));
+        expect(p, isNotNull, reason: '$words $seed');
+        expect(watch.elapsedMilliseconds, lessThan(3000));
+        expect(p!.words, words);
+        expect({for (final r in p.rows) r.length}.length, 1);
+        expect(p.rows.join(), matches(r'^[A-Z]+$'));
+        final ways = {'across': 0, 'down': 0, 'diagonal': 0};
+        for (final w in words) {
+          final all = wordPlaces(p.rows, lettersOf(w)).toList();
+          expect(all, isNotEmpty, reason: '$w is there');
+          // A word inside another, or the same from both ends, is there more than once.
+          final back = lettersOf(w).split('').reversed.join();
+          if (!words.any((o) => o != w && (lettersOf(o).contains(lettersOf(w)) || lettersOf(o).contains(back))) && back != lettersOf(w)) expect(all.length, 1, reason: '$w once in ${p.rows}');
+          // Not the one inside a longer word, if there is another.
+          final longer = [for (final o in words) if (lettersOf(o).length > lettersOf(w).length) for (final c in wordPlaces(p.rows, lettersOf(o))) c.toSet()];
+          final one = all.firstWhere((c) => !longer.any((o) => o.containsAll(c)), orElse: () => all.first), a = one.first, b = one.last, way = a.y == b.y ? 'across' : a.x == b.x ? 'down' : 'diagonal';
+          ways[way] = ways[way]! + 1;
+        }
+        for (final n in ways.values) {
+          expect(n, greaterThanOrEqualTo(words.length ~/ 3 - 1 < 1 ? 1 : words.length ~/ 3 - 1), reason: '$ways $words');
+        }
+        // Kept and read again as the same puzzle.
+        final again = Puzzle.of(jsonDecode(jsonEncode({'rows': p.rows, 'words': p.words})) as Map);
+        expect((again.rows.join(), again.words.join()), (p.rows.join(), p.words.join()));
+      }
+    }
+    expect(makePuzzle([for (var i = 0; i < 20; i++) String.fromCharCodes([for (var k = 0; k < 12; k++) 65 + (i * 7 + k * 5) % 26])], Random(1)), null, reason: 'too much for one page');
+  });
+
+  testWidgets('an admin writes words in any lecture, a student plays the puzzle', (t) async {
+    final kept = <String, List<int>>{}, oldLoad = loadParts, oldSave = saveParts;
+    loadParts = (id) async => kept[id];
+    saveParts = (id, all) async => kept[id] = all;
+    addTearDown(() { loadParts = oldLoad; saveParts = oldSave; });
+    addTearDown(t.view.reset);
+    t.view
+      ..physicalSize = const Size(780, 1688)
+      ..devicePixelRatio = 2;
+    final b = FakeBackend()..role = 'admin', level = levelsOf(null).first;
+    b.course = withLectures(defaultCourse(), 1, 2);
+    Future<void> open(int lecture, bool edit) async {
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), theme: jokerTheme(), home: LessonScreen(b, level, lecture, edit: edit)));
+      await settle(t);
+      await t.scrollUntilVisible(find.text('Puzzle'), 100);
+      await t.tap(find.text('Puzzle'));
+      await settle(t);
+    }
+    await open(2, false);
+    expect(find.text('Nothing here yet.'), findsOneWidget);
+    expect(find.text('Make a puzzle'), findsNothing);
+    await open(2, true);
+    await t.tap(find.text('Make a puzzle'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'cat, dog');
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    expect(find.text('Write at least 3 words.'), findsOneWidget);
+    expect(b.lectures, isEmpty);
+    await t.enterText(find.byType(TextField), 'Dog school,teacher قلم window hunt pencil garden kitchen');
+    await t.tap(find.text('Add'));
+    await settle(t);
+    expect(find.text('Use English letters only.'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, 'قلم', reason: 'the others are taken');
+    expect(find.textContaining('9 words'), findsOneWidget, reason: 'dog once');
+    await t.enterText(find.byType(TextField), '');
+    await t.tap(find.byTooltip('Remove Cat'));
+    await settle(t);
+    await t.tap(find.text('Mix again'));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(t);
+    await shot(t, '75-puzzle-editor');
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    final page = b.lectures['1 2']!['puzzle']['page'] as Map;
+    expect(page['words'], ['Dog', 'School', 'Teacher', 'Window', 'Hunt', 'Pencil', 'Garden', 'Kitchen']);
+    expect(find.byTooltip('Edit the puzzle'), findsOneWidget);
+    // A student plays it.
+    await open(2, false);
+    expect(find.byTooltip('Edit the puzzle'), findsNothing);
+    final rows = (page['rows'] as List).cast<String>(), grid = find.bySemanticsLabel(RegExp('^Letters'));
+    Offset at(Cell c) {
+      final r = t.getRect(grid);
+      return r.topLeft + Offset((c.x + .5) * r.width / rows.first.length, (c.y + .5) * r.height / rows.length);
+    }
+    for (final w in page['words'] as List) {
+      final cells = wordPlaces(rows, lettersOf('$w')).single;
+      final g = await t.startGesture(at(cells.first));
+      await g.moveTo(at(cells.last));
+      await t.pump();
+      if (w == 'Kitchen') await shot(t, '76-puzzle-own');
+      await g.up();
+      await settle(t);
+    }
+    await t.pump(const Duration(seconds: 1));
+    await settle(t);
+    expect(find.text('You found all 8 words.'), findsOneWidget);
+    // The book's puzzle can be changed as well, and comes back when that is removed.
+    await open(1, true);
+    expect(find.text('Afraid'), findsOneWidget);
+    await t.tap(find.byTooltip('Edit the puzzle'));
+    await settle(t);
+    expect(find.byTooltip('Remove the puzzle'), findsNothing);
+    await t.tap(find.byTooltip('Remove Afraid'));
+    await settle(t);
+    // Leaving asks first.
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    expect(find.text('Afraid'), findsNothing);
+    await t.tap(find.byTooltip('Edit the puzzle'));
+    await settle(t);
+    await t.tap(find.byTooltip('Remove the puzzle'));
+    await settle(t);
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(find.text('Afraid'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
   });
 
   test('a deleted level can come back for 30 days', () {

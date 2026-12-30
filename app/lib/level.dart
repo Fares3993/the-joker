@@ -541,22 +541,21 @@ class LessonScreen extends StatelessWidget {
     Skill.conversation => ConversationScreen(api, level, lecture, edit: edit),
     Skill.performance => ConversationScreen(api, level, lecture, edit: edit, song: true),
     Skill.joker => JokerScreen(api, level, lecture, edit: edit),
-    Skill.puzzle => PuzzleScreen(puzzleOf(level.id, lecture)!, 'puzzle-${level.id}-$lecture'),
+    Skill.puzzle => LecturePuzzle(api, level, lecture, edit: edit),
   };
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context), edge = MediaQuery.paddingOf(context);
-    final parts = [for (final s in Skill.values) if (s != Skill.puzzle || puzzleOf(level.id, lecture) != null) s];
     // The cards share what the curtain leaves of the screen.
-    final height = ((screen.height - edge.vertical - 250) / parts.length - 14).clamp(116.0, 190.0);
+    final height = ((screen.height - edge.vertical - 250) / Skill.values.length - 14).clamp(116.0, 190.0);
     return Scaffold(
       body: ListView(
         padding: EdgeInsets.only(bottom: edge.bottom + 12),
         children: [
           StageTop('Lecture $lecture', above: 'Level ${level.number}: ${level.name}', back: true),
           const SizedBox(height: 14),
-          for (final s in parts)
+          for (final s in Skill.values)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
               child: SkillCard(s, height: height, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _page(s)))),

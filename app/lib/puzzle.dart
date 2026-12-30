@@ -4,30 +4,146 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'backend.dart';
 import 'celebrate.dart';
+import 'course.dart';
 import 'scene.dart' show loadParts, saveParts;
 import 'theme.dart';
 
 /// A word search: [rows] of letters, and the [words] hidden in them, in any straight direction.
 class Puzzle {
-  const Puzzle(this.rows, this.words, this.pictures);
+  const Puzzle(this.rows, this.words);
+  Puzzle.of(Map m) : rows = [for (final r in m['rows'] as List) '$r'], words = [for (final w in m['words'] as List) '$w'];
   final List<String> rows, words;
 
   /// The words with a picture in assets/images/puzzle.
-  final List<String> pictures;
+  List<String> get pictures => [for (final w in words) if (_drawn.contains(lettersOf(w))) w];
 }
+
+const _drawn = {'AFRAID', 'AGREE', 'ANGRY', 'ARRIVE', 'ATTACK', 'BOTTOM', 'CLEVER', 'HIDE', 'HUNT'};
+
+/// A word as it stands in the puzzle: ice-cream is ICECREAM.
+String lettersOf(String word) => word.toUpperCase().replaceAll(RegExp('[^A-Z]'), '');
 
 /// By level ID and lecture. The first has the words of page 9 of the book, with letters of its own: five words across, five down, five diagonal.
 const _puzzles = {
   (1, 1): Puzzle(
     ['VKCAFRAIDRDR', 'AWMBCRUELFCC', 'TLOOUPOGFYLD', 'TTGTPROMISEU', 'AAKTAWTENSVF', 'CRKOBNLSATEH', 'KRSMUDGELMRB', 'HIWHDMLRLOLF', 'OVGIDPNDYTTM', 'SEMAGREEHIDE'],
     ['Afraid', 'Agree', 'Angry', 'Arrive', 'Attack', 'Bottom', 'Clever', 'Cruel', 'Finally', 'Hide', 'Hunt', 'Lot', 'Middle', 'Pleased', 'Promise'],
-    ['Afraid', 'Agree', 'Angry', 'Arrive', 'Attack', 'Bottom', 'Clever', 'Hide', 'Hunt'],
   ),
 };
 Puzzle? puzzleOf(int level, int lecture) => _puzzles[(level, lecture)];
 
 typedef Cell = Point<int>;
+
+const _across = [(1, 0)], _down = [(0, 1)], _diagonal = [(1, 1), (1, -1)];
+const _all = [(1, 0), (0, 1), (1, 1), (1, -1), (-1, 0), (0, -1), (-1, -1), (-1, 1)];
+
+/// Everywhere [letters] can be read in [rows].
+Iterable<List<Cell>> wordPlaces(List<String> rows, String letters) sync* {
+  final wide = rows.first.length, last = letters.length - 1;
+  for (var y = 0; y < rows.length; y++) {
+    for (var x = 0; x < wide; x++) {
+      if (rows[y][x] != letters[0]) continue;
+      for (final (dx, dy) in _all) {
+        final ex = x + dx * last, ey = y + dy * last;
+        if (ex < 0 || ey < 0 || ex >= wide || ey >= rows.length) continue;
+        var i = 1;
+        while (i <= last && rows[y + dy * i][x + dx * i] == letters[i]) {
+          i++;
+        }
+        if (i > last) yield [for (var k = 0; k <= last; k++) Cell(x + dx * k, y + dy * k)];
+      }
+    }
+  }
+}
+
+const mostWords = 20, longestWord = 12;
+
+/// Never by chance in the letters between the words.
+const _never = ['ASS', 'SEX', 'TIT', 'CUM', 'FAG', 'DIE', 'KILL', 'DAMN', 'HELL', 'FUCK', 'SHIT', 'DICK', 'COCK', 'CUNT', 'SLUT', 'PISS', 'ANAL', 'RAPE', 'NAZI', 'GAY', 'BOOB', 'BUM', 'ARSE', 'HOE', 'WHORE', 'BITCH'];
+
+/// Hides [words] in letters: a third of them across, a third down and a third diagonal, in the smallest square that holds them well.
+/// Null if they do not fit.
+Puzzle? makePuzzle(List<String> words, Random random) {
+  final letters = [for (final w in words) lettersOf(w)], longest = letters.map((w) => w.length).reduce(max), sum = letters.fold(0, (n, w) => n + w.length);
+  // How often each word can be read inside the words themselves, from both ends.
+  String back(String w) => w.split('').reversed.join();
+  int inside(String w, String o) => [for (var i = 0; i + w.length <= o.length; i++) for (final v in [w, back(w)]) if (o.startsWith(v, i)) 1].length;
+  final own = {for (final w in letters) w: letters.fold(0, (n, o) => n + inside(w, o))};
+  // The best so far; a larger square is tried until every word goes its own way.
+  List<List<String>>? best;
+  var least = 1 << 20;
+  for (final (wide, high) in const [(8, 8), (9, 9), (10, 10), (12, 10), (12, 12), (12, 14)]) {
+    if (longest > wide || sum > wide * high * (high < 14 ? .62 : .9)) continue;
+    if (least == 0) break;
+    for (var attempt = 0; attempt < 40 && least > 0; attempt++) {
+      final order = [for (var i = 0; i < letters.length; i++) i]..shuffle(random)..sort((a, b) => letters[b].length - letters[a].length);
+      // Longest first, each goes the way that has the fewest words and room for it.
+      final ways = <int, int>{}, used = [0, 0, 0];
+      for (final n in order) {
+        final long = letters[n].length, can = [0, if (long <= high) 1, if (long <= min(wide, high)) 2]..shuffle(random);
+        final way = can.reduce((a, b) => used[b] < used[a] ? b : a);
+        ways[n] = way;
+        used[way]++;
+      }
+      final grid = [for (var y = 0; y < high; y++) List.filled(wide, ' ')];
+      var others = 0, fits = true; // words that could not go their own way
+      for (final n in order) {
+        final w = letters[n];
+        (double, int, int, int, int)? to;
+        for (var turn = 0; turn < 3 && to == null; turn++) {
+          if (turn == 1) others++;
+          for (final (dx, dy) in const [_across, _down, _diagonal][(ways[n]! + turn) % 3]) {
+            for (var y = 0; y < high; y++) {
+              for (var x = 0; x < wide; x++) {
+                final ex = x + dx * (w.length - 1), ey = y + dy * (w.length - 1);
+                if (ex >= wide || ey < 0 || ey >= high) continue;
+                var shared = 0, i = 0;
+                for (; i < w.length; i++) {
+                  final there = grid[y + dy * i][x + dx * i];
+                  if (there == w[i]) { shared++; } else if (there != ' ') { break; }
+                }
+                // Crossing is good; lying over another word is not.
+                if (i < w.length || shared > w.length ~/ 2) continue;
+                final good = shared + random.nextDouble() * 1.5;
+                if (to == null || good > to.$1) to = (good, x, y, dx, dy);
+              }
+            }
+          }
+        }
+        if (to == null) { fits = false; break; }
+        for (var i = 0; i < w.length; i++) {
+          grid[to.$3 + to.$5 * i][to.$2 + to.$4 * i] = w[i];
+        }
+      }
+      if (!fits) continue;
+      // Two words side by side can make a short one a second time.
+      final rows = [for (final row in grid) row.join()];
+      for (final w in letters) {
+        others += max(0, wordPlaces(rows, w).length - own[w]!);
+      }
+      if (others < least) { least = others; best = grid; }
+    }
+  }
+  if (best == null) return null;
+  final rows = [for (final row in best) row.join()], once = {...letters, ..._never};
+  final before = {for (final w in once) w: wordPlaces(rows, w).length};
+  var full = true;
+  // Letter by letter, so that none of them makes a word a second time by chance.
+  for (var y = 0; y < rows.length && full; y++) {
+    for (var x = 0; x < rows[y].length && full; x++) {
+      if (rows[y][x] != ' ') continue;
+      final old = rows[y];
+      full = ('AABCCDDEEFGGHHIKLLMMNNOOPPRRSSTTUUVWY'.split('')..shuffle(random)).any((c) {
+        rows[y] = old.replaceRange(x, x + 1, c);
+        return once.every((w) => !w.contains(c) || wordPlaces(rows, w).length == before[w]);
+      });
+    }
+  }
+  if (full) return Puzzle(rows, words);
+  return null;
+}
 
 /// The letters from [a] towards [b], in the nearest of the eight directions.
 List<Cell> lineOf(Cell a, Point<double> b, int width, int height) {
@@ -41,9 +157,258 @@ List<Cell> lineOf(Cell a, Point<double> b, int width, int height) {
   ];
 }
 
-class PuzzleScreen extends StatefulWidget {
-  const PuzzleScreen(this.puzzle, this.id, {super.key});
+/// The puzzle of a lecture: the one an admin made, or the one of the book.
+class LecturePuzzle extends StatefulWidget {
+  const LecturePuzzle(this.api, this.level, this.lecture, {super.key, this.edit = false});
+  final Backend api;
+  final Level level;
+  final int lecture;
+  final bool edit;
+  @override
+  State<LecturePuzzle> createState() => _LecturePuzzleState();
+}
+
+class _LecturePuzzleState extends State<LecturePuzzle> {
+  Map? _made;
+  bool _loaded = false;
+  String? _error;
+  late final _book = puzzleOf(widget.level.id, widget.lecture);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final all = await widget.api.call('lecture', {'p_level': widget.level.id, 'p_lecture': widget.lecture});
+      if (mounted) setState(() { _made = all['puzzle']?['page'] as Map?; _loaded = true; });
+    } catch (e) {
+      if (!mounted || _loaded) return;
+      // The one of the book is in the app, and needs no internet.
+      setState(() { if (_book != null && !widget.edit) { _loaded = true; } else { _error = errorText(e); } });
+    }
+  }
+
+  Future<void> _edit() async {
+    final made = _made, now = made == null ? _book : Puzzle.of(made);
+    final saved = await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => PuzzleEditor(widget.api, widget.level, widget.lecture, now, canRemove: made != null)));
+    if (saved == true && mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final made = _made, puzzle = made == null ? _book : Puzzle.of(made);
+    if (_loaded && puzzle != null) {
+      final id = 'puzzle-${widget.level.id}-${widget.lecture}${made == null ? '' : '-${made['made']}'}';
+      return PuzzleScreen(puzzle, id, key: ValueKey(id), onEdit: widget.edit ? _edit : null);
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Puzzle time', style: title(22))),
+      body: Center(child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: _error != null
+            ? Column(mainAxisSize: MainAxisSize.min, children: [Text(_error!, textAlign: TextAlign.center), TextButton(onPressed: _load, child: const Text('Try again'))])
+            : !_loaded ? const CircularProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                const Hat(width: 120),
+                const SizedBox(height: 22),
+                Text(widget.edit ? 'No puzzle yet. Write the words, and the app hides them in the letters.' : 'Nothing here yet.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.55, color: soft)),
+                if (widget.edit) ...[
+                  const SizedBox(height: 22),
+                  FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.extension_outlined, color: ink), label: const Text('Make a puzzle')),
+                ],
+              ]),
+      )),
+    );
+  }
+}
+
+/// An admin writes the words; the app makes the puzzle.
+class PuzzleEditor extends StatefulWidget {
+  const PuzzleEditor(this.api, this.level, this.lecture, this.puzzle, {super.key, this.canRemove = false});
+  final Backend api;
+  final Level level;
+  final int lecture;
+  final Puzzle? puzzle;
+  final bool canRemove;
+  @override
+  State<PuzzleEditor> createState() => _PuzzleEditorState();
+}
+
+class _PuzzleEditorState extends State<PuzzleEditor> {
+  final _text = TextEditingController(), _focus = FocusNode(), _random = Random();
+  late final _words = [...?widget.puzzle?.words];
+  late Puzzle? _puzzle = widget.puzzle;
+  String? _wrong, _error;
+  bool _changed = false, _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _mix() {
+    _changed = true;
+    _puzzle = _words.isEmpty ? null : makePuzzle(_words, _random);
+    _error = _words.isNotEmpty && _puzzle == null ? 'These words are too many for one puzzle. Remove some.' : null;
+  }
+
+  /// Takes the good words out of the field and leaves the others there. False if some were left.
+  bool _add() {
+    final left = <String>[], added = <String>[];
+    String? wrong;
+    for (final w in _text.text.split(RegExp(r'[\s,;،.]+')).where((w) => w.isNotEmpty)) {
+      final n = lettersOf(w).length;
+      final no = !RegExp(r"^[A-Za-z'’-]+$").hasMatch(w) ? 'Use English letters only.'
+          : n < 2 ? '“$w” is too short.'
+          : n > longestWord ? '“$w” is longer than $longestWord letters.'
+          : _words.length + added.length >= mostWords ? 'A puzzle has at most $mostWords words.' : null;
+      if (no != null) {
+        wrong ??= no;
+        left.add(w);
+      } else if (![..._words, ...added].any((o) => lettersOf(o) == lettersOf(w))) {
+        added.add(w[0].toUpperCase() + w.substring(1));
+      }
+    }
+    setState(() {
+      _wrong = wrong;
+      _words.addAll(added);
+      if (added.isNotEmpty) _mix();
+    });
+    _text.text = left.join(' ');
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    return left.isEmpty;
+  }
+
+  Future<void> _send(String fn, Map<String, dynamic> more) async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.api.call(fn, {'p_level': widget.level.id, 'p_lecture': widget.lecture, 'p_kind': 'puzzle', 'p_id': 'page', ...more});
+      _changed = false;
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = errorText(e); });
+    }
+  }
+
+  Future<void> _save() async {
+    // A word still in the field counts too.
+    if (!_add()) return;
+    final p = _puzzle;
+    if (_words.length < 3) return setState(() => _wrong = 'Write at least 3 words.');
+    if (p == null) return;
+    await _send('admin_save_scene', {'p_scene': {'rows': p.rows, 'words': p.words, 'made': DateTime.now().millisecondsSinceEpoch}});
+  }
+
+  Future<void> _remove() async {
+    if (await confirm(context, 'Remove this puzzle?', 'Students will not see it any more.', 'Remove')) await _send('admin_delete_scene', {'p_parts': 0});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _puzzle;
+    return PopScope(
+      canPop: !_changed,
+      onPopInvokedWithResult: (gone, _) async {
+        if (gone || _busy || !await confirm(context, 'Leave without saving?', 'The puzzle stays as it was.', 'Leave')) return;
+        setState(() => _changed = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) { if (context.mounted) Navigator.pop(context); });
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text('Make a puzzle', style: title(22))),
+          actions: [if (widget.canRemove) IconButton(tooltip: 'Remove the puzzle', icon: const Icon(Icons.delete_outline, color: warn), onPressed: _busy ? null : _remove), const SizedBox(width: 4)],
+        ),
+        body: Column(children: [
+          Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 20), children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: TextField(
+                controller: _text, focusNode: _focus, style: inputStyle, autocorrect: false, textInputAction: TextInputAction.done, minLines: 1, maxLines: 4, keyboardType: TextInputType.text,
+                decoration: InputDecoration(labelText: 'Words', helperText: 'Put a space or a comma between the words.', helperMaxLines: 2, errorText: _wrong),
+                onSubmitted: (_) { _add(); _focus.requestFocus(); },
+              )),
+              const SizedBox(width: 10),
+              FilledButton(onPressed: _busy ? null : _add, child: const Text('Add')),
+            ]),
+            const SizedBox(height: 14),
+            if (_words.isEmpty)
+              const Padding(padding: EdgeInsets.only(top: 30), child: Text('The app hides your words across, down and diagonally.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.5, color: soft)))
+            else ...[
+              Wrap(spacing: 7, runSpacing: 7, children: [
+                for (final (i, w) in _words.indexed)
+                  Material(
+                    color: foundColors[i % foundColors.length], borderRadius: BorderRadius.circular(22),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const SizedBox(width: 13),
+                      Text(w, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: ink)),
+                      IconButton(
+                        tooltip: 'Remove $w', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close, size: 18, color: ink),
+                        onPressed: _busy ? null : () => setState(() { _words.removeAt(i); _wrong = null; _mix(); }),
+                      ),
+                    ]),
+                  ),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(child: Text('${_words.length} ${_words.length == 1 ? 'word' : 'words'}. Students see the letters without colors.', style: const TextStyle(fontSize: 14, height: 1.4, color: soft))),
+                TextButton.icon(onPressed: _busy ? null : () => setState(_mix), icon: const Icon(Icons.shuffle), label: const Text('Mix again')),
+              ]),
+              const SizedBox(height: 8),
+              if (p != null) Center(child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: LayoutBuilder(builder: (_, box) => _Letters(
+                  p, box.maxWidth, [for (final (i, w) in p.words.indexed) (i, wordPlaces(p.rows, lettersOf(w)).first)],
+                )),
+              )),
+            ],
+          ])),
+          Container(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.paddingOf(context).bottom),
+            decoration: const BoxDecoration(color: Color(0xFF24111A), border: Border(top: BorderSide(color: cardLine))),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: warn))),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving' : 'Save for students'))),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The letters in their frame.
+class _Letters extends StatelessWidget {
+  const _Letters(this.puzzle, this.width, this.found, {this.picked = const [], this.wrong = false});
   final Puzzle puzzle;
+  final double width;
+  final List<(int, List<Cell>)> found;
+  final List<Cell> picked;
+  final bool wrong;
+  @override
+  Widget build(BuildContext context) => Container(
+    foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF9C7440), width: 1.5)),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(16),
+      gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), Color(0xFF24111A)]),
+    ),
+    child: RepaintBoundary(child: CustomPaint(
+      size: Size(width, width / puzzle.rows.first.length * 1.06 * puzzle.rows.length),
+      painter: _GridPainter(puzzle.rows, found, picked, wrong),
+    )),
+  );
+}
+
+class PuzzleScreen extends StatefulWidget {
+  const PuzzleScreen(this.puzzle, this.id, {super.key, this.onEdit});
+  final Puzzle puzzle;
+
+  /// For admins.
+  final VoidCallback? onEdit;
 
   /// The found words are kept on this phone under it.
   final String id;
@@ -97,8 +462,9 @@ class _PuzzleScreenState extends State<PuzzleScreen> with SingleTickerProviderSt
   /// Read from either end.
   int? _wordOf(List<Cell> cells) {
     final text = cells.map(_letter).join(), back = text.split('').reversed.join();
-    final i = puzzle.words.indexWhere((w) => w.toUpperCase() == text || w.toUpperCase() == back);
-    return i < 0 ? null : i;
+    final all = [for (final w in puzzle.words) lettersOf(w)], i = all.indexOf(text);
+    final found = i < 0 ? all.indexOf(back) : i;
+    return found < 0 ? null : found;
   }
 
   void _pick(List<Cell> cells) {
@@ -164,17 +530,7 @@ class _PuzzleScreenState extends State<PuzzleScreen> with SingleTickerProviderSt
         gestures: {EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(EagerGestureRecognizer.new, (_) {})},
         child: Semantics(
           label: 'Letters. Drag over them to collect a word.',
-          child: Container(
-            foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF9C7440), width: 1.5)),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), Color(0xFF24111A)]),
-            ),
-            child: RepaintBoundary(child: CustomPaint(
-              size: Size(width, high * rows),
-              painter: _GridPainter(puzzle.rows, [for (final e in _found.entries) (e.key, e.value)], _picked, _wrong),
-            )),
-          ),
+          child: _Letters(puzzle, width, [for (final e in _found.entries) (e.key, e.value)], picked: _picked, wrong: _wrong),
         ),
       ),
     );
@@ -183,7 +539,7 @@ class _PuzzleScreenState extends State<PuzzleScreen> with SingleTickerProviderSt
   /// What the student is collecting, or the last word they found.
   Widget _collected() {
     final last = _last, picked = _picked.isNotEmpty;
-    final text = picked ? _picked.map(_letter).join() : last == null ? '' : puzzle.words[last].toUpperCase();
+    final text = picked ? _picked.map(_letter).join() : last == null ? '' : lettersOf(puzzle.words[last]);
     if (text.isEmpty) {
       return Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_found.isEmpty ? 'Drag over the letters to collect a word.' : '${_found.length} of ${puzzle.words.length} words found', style: const TextStyle(fontSize: 16, color: soft))));
     }
@@ -215,7 +571,7 @@ class _PuzzleScreenState extends State<PuzzleScreen> with SingleTickerProviderSt
 
   Widget _picture(String word, double width) {
     final done = _found.containsKey(puzzle.words.indexOf(word));
-    final image = AssetImage('assets/images/puzzle/${word.toLowerCase()}.webp');
+    final image = AssetImage('assets/images/puzzle/${lettersOf(word).toLowerCase()}.webp');
     // Ovals, as on the page of the book.
     BorderRadius oval(double w) => BorderRadius.all(Radius.elliptical(w / 2, w / 2.9));
     return Semantics(
@@ -244,7 +600,7 @@ class _PuzzleScreenState extends State<PuzzleScreen> with SingleTickerProviderSt
     appBar: AppBar(
       backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream,
       title: FittedBox(child: Text('Puzzle time', style: title(22))),
-      actions: [if (_found.isNotEmpty) IconButton(tooltip: 'Start over', icon: const Icon(Icons.replay), onPressed: _again)],
+      actions: [if (_found.isNotEmpty) IconButton(tooltip: 'Start over', icon: const Icon(Icons.replay), onPressed: _again), if (widget.onEdit != null) IconButton(tooltip: 'Edit the puzzle', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: widget.onEdit), const SizedBox(width: 4)],
     ),
     body: LayoutBuilder(builder: (_, box) {
       final width = min(box.maxWidth - 32, 560.0), small = (width - 4 * 8) / 5;
@@ -309,7 +665,7 @@ class _GridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GridPainter old) => old.picked != picked || old.found.length != found.length || old.wrong != wrong;
+  bool shouldRepaint(_GridPainter old) => old.rows != rows || old.picked != picked || old.found.length != found.length || old.wrong != wrong;
 }
 
 /// Every word is found.

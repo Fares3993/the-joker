@@ -73,5 +73,9 @@ or draw a card by hand. Sound files are chosen with `Sounds.kt`.
 `WholeList` (`lib/whole.dart`): the owner does not want lines cut by the video. A line that no longer fits shrinks away, and the list always stops with a whole line on top.
 
 ## Puzzle
-`lib/puzzle.dart`: word searches by (level ID, lecture) in `_puzzles`, pictures in `assets/images/puzzle/<word>.webp`. The card shows only in lectures that have one.
-A test checks that every word is in the letters exactly once, and that a third each is across, down and diagonal (the owner wants all three). Found words stay on the phone (`saveParts`).
+`lib/puzzle.dart`. An admin writes words in any lecture and `makePuzzle` hides them (a third across, a third down, a third diagonal, each word once); saved in the lecture doc as `puzzle.page` = {rows, words, made}.
+Level 1 lecture 1 has the puzzle of the book (`_puzzles`) until an admin saves another. Words in `_drawn` show their picture, `assets/images/puzzle/<word>.webp`.
+Found words stay on the phone (`saveParts`).
+
+## Dedication
+One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib/dedication.dart`.
