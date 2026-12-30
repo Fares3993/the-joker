@@ -82,3 +82,9 @@ One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib
 
 ## Opening
 `lib/opening.dart`: the curtain over the app when it starts; it opens once `stageReady` is set by `Gate`, after 3 seconds at the latest. Tests of other things turn it off (`showOpening`).
+
+## Certificate
+`lib/certificate.dart`: `CertificateScreen`, from the congratulations of a finished level. The stage design was chosen by the owner out of five. Saved to photos or sent through `Device.certificate` (students cannot take screenshots). Its date is the first day this phone congratulated them.
+
+## Song names
+Students write the two singers' names in a song; kept on the phone (`saveSingers`), an empty one falls back to the admin's.

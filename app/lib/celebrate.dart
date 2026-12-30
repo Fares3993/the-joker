@@ -83,11 +83,11 @@ class _Sky extends CustomPainter {
 
 /// Shown once when a student reaches a level's goal, and again when they tap that level.
 class CelebrationScreen extends StatelessWidget {
-  const CelebrationScreen(this.level, this.next, this.points, this.record, {super.key});
+  const CelebrationScreen(this.level, this.next, this.points, this.record, this.certificate, {super.key});
   final Level level;
   final Level? next;
   final num points;
-  final Widget Function() record;
+  final Widget Function() record, certificate;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -119,6 +119,11 @@ class CelebrationScreen extends StatelessWidget {
                 ),
               ),
             ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => certificate())),
+              icon: const Icon(Icons.workspace_premium_outlined), label: const Text('My certificate'),
+            ),
+            const SizedBox(height: 10),
             FilledButton(onPressed: () => Navigator.pop(context), child: Text(next == null ? 'Back to my levels' : 'Continue')),
             const SizedBox(height: 6),
             TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => record())), child: Text('See my grades in ${level.name}')),

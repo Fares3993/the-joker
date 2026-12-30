@@ -271,6 +271,59 @@ Future<List<int>?> _loadParts(String id) async {
 
 Future<void> _saveParts(String id, List<int> who) async => (await _partsFile(id)).writeAsString(jsonEncode(who));
 
+/// The two students who sing, as they wrote their names on this phone. An empty name: the teacher's.
+Future<List<String>?> Function(String id) loadSingers = _loadSingers;
+Future<void> Function(String id, List<String> names) saveSingers = _saveSingers;
+
+Future<List<String>?> _loadSingers(String id) async {
+  try {
+    return (jsonDecode(await (await _partsFile('$id-singers')).readAsString()) as List).cast<String>();
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _saveSingers(String id, List<String> names) async => (await _partsFile('$id-singers')).writeAsString(jsonEncode(names));
+
+/// Asks for the names of the two singers.
+class _SingersDialog extends StatefulWidget {
+  const _SingersDialog(this.now, this.usual);
+  final List<String> now, usual;
+  @override
+  State<_SingersDialog> createState() => _SingersDialogState();
+}
+
+class _SingersDialogState extends State<_SingersDialog> {
+  late final _names = [for (final n in widget.now) TextEditingController(text: n)];
+
+  @override
+  void dispose() {
+    for (final c in _names) { c.dispose(); }
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, [for (final c in _names) c.text.trim()]);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Who is singing?'), scrollable: true,
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final (i, c) in _names.indexed) Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: TextField(
+          controller: c, autofocus: i == 0, maxLength: 20, textCapitalization: TextCapitalization.words,
+          textInputAction: i == 0 ? TextInputAction.next : TextInputAction.done, onSubmitted: i == 0 ? null : (_) => _done(),
+          decoration: InputDecoration(labelText: widget.usual[i], counterText: '', prefixIcon: Icon(Icons.mic, color: voiceColors[i])),
+        ),
+      ),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: _done, child: const Text('Save')),
+    ],
+  );
+}
+
 /// A scene for students: watch it, hear any word again, or play one of the two people.
 class SceneScreen extends StatefulWidget {
   const SceneScreen(this.api, this.level, this.id, this.scene, {super.key, this.song = false});
@@ -289,7 +342,10 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
   late final lines = [for (final l in widget.scene['lines'] as List) Line.fromMap(l as Map)];
   late final _written = [...lines];
   final _list = GlobalKey<WholeListState>();
-  late final List<String> names = [for (final n in widget.scene['names'] as List) '$n'];
+  /// As the teacher wrote them, and as the students did.
+  late final List<String> _usual = [for (final n in widget.scene['names'] as List) '$n'];
+  List<String> _own = const ['', ''];
+  List<String> get names => [for (var i = 0; i < 2; i++) _own[i].isEmpty ? _usual[i] : _own[i]];
   ScenePlayer? _player;
   String? _error;
   double _part = 0;
@@ -307,8 +363,10 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
       final path = await sceneFile(widget.api, widget.level, widget.id, widget.scene, (p) { if (mounted) setState(() => _part = p); });
       final music = widget.scene['music'] == null ? null : await musicFile(widget.api, widget.level, widget.id, widget.scene);
       final who = widget.song ? await loadParts(widget.id) : null;
+      final own = widget.song ? await loadSingers(widget.id) : null;
       if (!mounted) return;
       if (widget.song) {
+        if (own != null && own.length == 2) _own = own;
         // Nobody has a line until the students give it to someone.
         for (var i = 0; i < _written.length; i++) {
           lines[i] = _written[i].by(who != null && who.length == lines.length ? who[i] : -1);
@@ -344,6 +402,13 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
 
   void _keep() => saveParts(widget.id, [for (final l in lines) l.who]).ignore();
 
+  Future<void> _name() async {
+    final own = await showDialog<List<String>>(context: context, builder: (_) => _SingersDialog(_own, _usual));
+    if (own == null || !mounted) return;
+    setState(() => _own = own);
+    saveSingers(widget.id, own).ignore();
+  }
+
   /// The cartoon still sings a line nobody chose yet.
   List<Line> _sung() => [for (final (i, l) in lines.indexed) l.who < 0 ? _written[i] : l];
 
@@ -374,6 +439,32 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(children: [
+        Semantics(
+          button: true, label: 'Write your names. ${names[0]} and ${names[1]}', excludeSemantics: true,
+          child: Material(
+            color: card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: cardLine)),
+            child: InkWell(
+              key: const ValueKey('singers'), borderRadius: BorderRadius.circular(18), onTap: _name,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(children: [
+                  for (var i = 0; i < 2; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Icon(Icons.mic, size: 20, color: voiceColors[i]),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(names[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: voiceColors[i]))),
+                  ],
+                  const Icon(Icons.edit_outlined, size: 20, color: cream),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_own.every((n) => n.isEmpty)) const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Text('Tap the singers to write your names.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
+        ),
         Text(n == lines.length ? 'Every line has a singer. Choose who you are below and sing.' : 'Choose together who sings each line.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
@@ -399,6 +490,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
       appBar: AppBar(
         backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream,
         title: FittedBox(child: Text('${widget.scene['title']}', style: title(22))),
+        actions: [if (_player != null && widget.song && lines.isNotEmpty) IconButton(tooltip: 'Write your names', icon: const Icon(Icons.group_outlined), onPressed: _name)],
       ),
       body: _error != null
           ? Center(child: Padding(

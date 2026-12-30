@@ -12,6 +12,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import android.content.ClipData
+import android.content.ContentValues
+import android.provider.MediaStore
+import java.io.IOException
 import androidx.core.content.FileProvider
 import androidx.credentials.CredentialManager
 import androidx.credentials.CredentialManagerCallback
@@ -51,6 +55,7 @@ class MainActivity : FlutterActivity() {
                         }
                         "pickGoogleAccount" -> pickGoogleAccount(result)
                         "install" -> result.success(install(call.arguments as String))
+                        "certificate" -> result.success(certificate(call.argument("png")!!, call.argument("name")!!, call.argument("send")!!))
                         "shrinkVideo" -> Videos.shrink(this, call.argument("from")!!, call.argument("to")!!, result)
                         "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)
                         "lastCrash" -> result.success(lastCrash())
@@ -187,6 +192,29 @@ class MainActivity : FlutterActivity() {
         return all.orEmpty().map { s ->
             MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
         }.toSet()
+    }
+
+    /** True when the picture is in the phone's photos, false when the list of apps to send it with opened. */
+    private fun certificate(png: ByteArray, name: String, send: Boolean): Boolean {
+        if (!send && Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/The Joker")
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no place for the picture")
+            contentResolver.openOutputStream(uri)!!.use { it.write(png) }
+            return true
+        }
+        val file = File(File(cacheDir, "certificates").apply { mkdirs() }, "$name.png").apply { writeBytes(png) }
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(null, uri) // lets the list show the picture
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, null))
+        return false
     }
 
     /** False when the user first has to allow installs from this app (settings page opened). */

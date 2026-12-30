@@ -97,6 +97,11 @@ class Device {
     return (length: m['length'] as int, picture: m['picture'] as Uint8List?);
   }
 
+  /// Puts a picture in the phone's photos (true), or opens the phone's list of apps to send it with (false).
+  /// Phones before Android 10 always get the list.
+  static Future<bool> certificate(Uint8List png, String name, {required bool send}) async =>
+      await _channel.invokeMethod<bool>('certificate', {'png': png, 'name': name, 'send': send}) ?? false;
+
   /// Screenshots start blocked natively; only admins, and students they allow, get them.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 

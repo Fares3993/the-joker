@@ -19,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:the_joker/backend.dart';
 import 'package:the_joker/builds.dart';
 import 'package:the_joker/celebrate.dart';
+import 'package:the_joker/certificate.dart';
 import 'package:the_joker/course.dart';
 import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
@@ -241,6 +242,7 @@ void main() {
     await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
     await (FontLoader('Amiri')..addFont(file('assets/fonts/Amiri.ttf'))..addFont(file('assets/fonts/AmiriBold.ttf'))).load();
     await (FontLoader('TigerSC')..addFont(file('assets/fonts/TigerSC.ttf'))).load();
+    await (FontLoader('Vibes')..addFont(file('assets/fonts/GreatVibes.ttf'))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root != null) await (FontLoader('MaterialIcons')..addFont(file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'))).load();
   });
@@ -1096,6 +1098,28 @@ void main() {
     expect(find.text('You finished Roots with 110.5 points.'), findsOneWidget);
     expect(find.text('Steps is open for you now.'), findsOneWidget);
     await shot(t, '23-congratulations');
+    final oldLoad = loadParts;
+    loadParts = (_) async => null;
+    addTearDown(() => loadParts = oldLoad);
+    // The certificate carries the name, the level, the points and the day.
+    await t.tap(find.text('My certificate'));
+    await settle(t);
+    final paper = t.widget<Certificate>(find.byType(Certificate)), today = DateTime.now();
+    expect((paper.level.name, paper.points, paper.day!.day), ('Roots', 110.5, today.day));
+    expect(find.text(paper.name), findsOneWidget);
+    expect(find.text('for finishing Level 1, Roots, with 110.5 points.'), findsOneWidget);
+    await shot(t, '80-certificate');
+    final taken = <(int, int, String, bool)>[];
+    keepCertificate = (picture, name, send) async { taken.add((picture.width, picture.height, name, send)); return !send; };
+    for (final button in ['Save to my photos', 'Send it']) {
+      await t.runAsync(() async { await t.tap(find.text(button)); await Future<void>.delayed(const Duration(milliseconds: 400)); });
+      await settle(t);
+      if (button.startsWith('Save')) expect(find.text('Saved in your photos'), findsOneWidget);
+    }
+    expect(taken, [(2828, 2000, 'The Joker Roots', false), (2828, 2000, 'The Joker Roots', true)]);
+    await t.pump(const Duration(seconds: 5));
+    await t.tap(find.byType(RoundBack));
+    await settle(t);
     await t.tap(find.text('Continue'));
     await settle(t);
     expect(find.text('Level completed'), findsOneWidget);
@@ -1788,6 +1812,9 @@ void main() {
     List<int>? kept;
     loadParts = (_) async => kept;
     saveParts = (_, who) async => kept = who;
+    List<String>? singers;
+    loadSingers = (_) async => singers;
+    saveSingers = (_, names) async => singers = names;
     VideoPlayerPlatform.instance = video = FakeVideo();
     await t.tap(find.text('By my side'));
     await settle(t);
@@ -1801,6 +1828,26 @@ void main() {
     // Nobody has a line until the students choose.
     expect(find.text('0 of 4 lines chosen'), findsOneWidget);
     await shot(t, '53-song-choose');
+
+    // The students write their own names; an empty one stays as the teacher wrote it.
+    await t.tap(find.byKey(const ValueKey('singers')));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Youssef');
+    await t.enterText(find.byType(TextField).last, 'Mariam');
+    await shot(t, '81-singers');
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect(singers, ['Youssef', 'Mariam']);
+    expect(find.text('Be Youssef'), findsOneWidget);
+    expect(find.text('Be Mariam'), findsOneWidget);
+    expect(find.text('Omar'), findsNothing);
+    await shot(t, '82-song-named');
+    await t.tap(find.byTooltip('Write your names'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, '');
+    await t.enterText(find.byType(TextField).last, '');
+    await t.tap(find.text('Save'));
+    await settle(t);
     await t.tap(find.text('Be Omar'));
     await settle(t);
     expect(find.text('First choose the lines of Omar.'), findsOneWidget);

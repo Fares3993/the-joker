@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'backend.dart';
 import 'celebrate.dart';
+import 'certificate.dart';
 import 'course.dart';
 import 'dedication.dart';
 import 'level.dart';
@@ -330,7 +331,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _show(Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
-  Widget _congratulations(Level l) => CelebrationScreen(l, _next(l), _points(l), () => _record(l));
+  Widget _congratulations(Level l) {
+    certificateDay(widget.api.userId!, l.id).ignore(); // the date is the day they finished
+    return CelebrationScreen(
+      l, _next(l), _points(l), () => _record(l),
+      () => CertificateScreen(userId: widget.api.userId!, name: widget.name, level: l, points: _points(l)));
+  }
 
   SheetScreen _record(Level l) => SheetScreen(
     api: widget.api, level: l, next: _next(l), userId: widget.api.userId!, name: widget.name, studentNo: widget.studentNo, closed: !open.contains(l.id));

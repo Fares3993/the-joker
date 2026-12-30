@@ -139,7 +139,7 @@ class ValancePainter extends CustomPainter {
     final w = size.width / bows, h = size.height;
     for (var i = 0; i < bows; i++) {
       final l = i * w;
-      Path bow(double down) => Path()..moveTo(l, 0)..lineTo(l + w, 0)..lineTo(l + w, h * .5 + down)..cubicTo(l + w * .8, h * .95 + down, l + w * .2, h * .95 + down, l, h * .5 + down)..close();
+      Path bow(double down) => Path()..moveTo(l - .6, 0)..lineTo(l + w + .6, 0)..lineTo(l + w + .6, h * .5 + down)..cubicTo(l + w * .8, h * .95 + down, l + w * .2, h * .95 + down, l - .6, h * .5 + down)..close();
       c
         ..drawPath(bow(h * .1), Paint()..color = const Color(0x66000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8))
         ..drawPath(bow(h * .06), Paint()..color = const Color(0xFFE3B45B));
