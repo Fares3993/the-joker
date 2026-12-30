@@ -14,7 +14,8 @@ const _rows = [560.0, 658.0, 760.0, 864.0, 966.0, 1067.0, 1166.0, 1266.0];
 const _pen = Color(0xFF1B2F7E), _redPen = Color(0xFFB01E23);
 
 /// The holes for [points] lost: 5 small, 10 medium, 15 large, 20 small and large, 30 two large...
-List<int> holesFor(int points) => [if (points % 15 > 0) points % 15, for (var i = 0; i < points ~/ 15; i++) 15];
+/// A hole that takes nothing off is a medium one.
+List<int> holesFor(int points) => points == 0 ? [10] : [if (points % 15 > 0) points % 15, for (var i = 0; i < points ~/ 15; i++) 15];
 
 /// From the middle of a hole to where its tears end.
 double _reach(int hole) => switch (hole) { 5 => 28, 10 => 43, _ => 60 };
@@ -277,7 +278,7 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
                   Positioned.fromRect(
                     rect: Rect.fromCircle(center: at, radius: max(reach, 44)),
                     child: Semantics(
-                      button: true, label: 'Hole, ${e.value['points']} points. Remove',
+                      button: true, label: e.value['points'] == 0 ? 'Hole, no points. Remove' : 'Hole, ${e.value['points']} points. Remove',
                       child: GestureDetector(key: ValueKey('hole-${e.key}'), behavior: HitTestBehavior.opaque, onTap: () => tap('${e.key}')),
                     ),
                   ),
@@ -444,34 +445,39 @@ class _HoleSheetState extends State<_HoleSheet> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Make a hole', style: title(23)),
         const SizedBox(height: 6),
-        Text(widget.left < mostHoles ? 'Up to ${widget.left} more points can go from this lecture.' : 'Choose the points to take off this lecture.', style: const TextStyle(fontSize: 15, height: 1.4, color: soft)),
+        Text(widget.left <= 0 ? 'All $mostHoles points of this lecture are gone. A hole without points is still possible.' : widget.left < mostHoles ? 'Up to ${widget.left} more points can go from this lecture.' : 'Choose the points to take off this lecture.', style: const TextStyle(fontSize: 15, height: 1.4, color: soft)),
         const SizedBox(height: 16),
+        SizedBox(height: 76, child: _choice(0)),
+        const SizedBox(height: 10),
         GridView.count(
           crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.9,
           children: [
             for (var n = 5; n <= mostHoles; n += 5)
-              Semantics(
-                button: true, enabled: n <= widget.left, selected: _points == n, label: '$n points', excludeSemantics: true,
-                child: GestureDetector(
-                  onTap: n > widget.left ? null : () => setState(() => _points = n),
-                  child: Opacity(opacity: n > widget.left ? .28 : 1, child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12), color: const Color(0xFFF8E6C8),
-                      border: Border.all(width: 3, color: _points == n ? const Color(0xFFD02A3A) : const Color(0xFFF8E6C8)),
-                    ),
-                    child: Column(children: [
-                      Expanded(child: Center(child: _Sample(n))),
-                      FittedBox(child: Text('−$n', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ink))),
-                      const SizedBox(height: 4),
-                    ]),
-                  )),
-                ),
-              ),
+              _choice(n),
           ],
         ),
         const SizedBox(height: 18),
-        FilledButton(onPressed: _points == null ? null : () => Navigator.pop(context, _points), child: Text(_points == null ? 'Make the hole' : 'Take off $_points points')),
+        FilledButton(onPressed: _points == null ? null : () => Navigator.pop(context, _points), child: Text((_points ?? 0) == 0 ? 'Make the hole' : 'Take off $_points points')),
       ]),
+    ),
+  );
+
+  /// One size of hole; 0 is a hole that takes nothing off.
+  Widget _choice(int n) => Semantics(
+    button: true, enabled: n <= widget.left, selected: _points == n, label: n == 0 ? 'No points off' : '$n points', excludeSemantics: true,
+    child: GestureDetector(
+      onTap: n > widget.left ? null : () => setState(() => _points = n),
+      child: Opacity(opacity: n > widget.left ? .28 : 1, child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12), color: const Color(0xFFF8E6C8),
+          border: Border.all(width: 3, color: _points == n ? const Color(0xFFD02A3A) : const Color(0xFFF8E6C8)),
+        ),
+        child: Column(children: [
+          Expanded(child: Center(child: _Sample(n))),
+          FittedBox(child: Text(n == 0 ? 'No points off' : '−$n', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ink))),
+          const SizedBox(height: 4),
+        ]),
+      )),
     ),
   );
 }

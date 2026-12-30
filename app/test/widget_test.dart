@@ -1253,7 +1253,7 @@ void main() {
     await end(t);
   });
 
-  testWidgets('no more holes after 50 points', (t) async {
+  testWidgets('after 50 points only holes without points', (t) async {
     final b = FakeBackend()..role = 'admin';
     b.course = withLectures(defaultCourse(), 1, 1);
     b.sheets['u1_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 50, 'homework': 100}, 'holes': <String, dynamic>{
@@ -1264,14 +1264,42 @@ void main() {
       await t.tap(find.text(x));
       await settle(t);
     }
-    expect(find.text('Make a hole'), findsNothing);
-    expect(t.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'No more holes: 50 points at most')).enabled, false);
     await t.pump(const Duration(seconds: 5));
+    await t.tap(find.text('Make a hole'));
+    await settle(t);
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await t.pump();
+    await t.tap(find.text('−5'), warnIfMissed: false);
+    await t.pump();
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Make the hole')).enabled, false, reason: 'no points left to take');
+    await t.tap(find.text('No points off'));
+    await t.pump();
+    await shot(t, '51-hole-no-points');
+    await t.tap(find.text('Make the hole'));
+    for (var i = 0; i < 160; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    final free = (b.sheets['u1_1']!['1']['holes'] as Map).values.last;
+    expect((free['points'], (free['at'] as List).length), (0, 2));
+    expect(find.text('Holes −50'), findsOneWidget, reason: 'nothing more taken off');
+    expect(find.text('100'), findsWidgets);
+    await t.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await settle(t);
+    expect(find.byWidgetPredicate((w) => w is Image && '${w.image}'.contains('/holes/')), findsNWidgets(5));
+    await shot(t, '52-paper-no-points');
     await t.tap(find.byKey(const ValueKey('hole-2')).first);
     await settle(t);
     await t.tap(find.text('Remove'));
     await settle(t);
-    expect(find.text('Make a hole'), findsOneWidget, reason: 'room again');
+    expect(find.text('Holes −30'), findsOneWidget, reason: 'room again');
     await t.pump(const Duration(seconds: 5));
     await end(t);
   });

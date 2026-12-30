@@ -399,7 +399,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
                 if (sheet.admin || !sheet.closed)
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 16, right: 16),
-                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(_editing ? '' : sheet.admin ? lostIn(_shown) > 0 ? 'Tap a grade or a note to change it, or a hole to remove it' : 'Tap a grade or a note to change it' : 'Tap a grade to change it', style: const TextStyle(fontSize: 13, color: soft))),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(_editing ? '' : sheet.admin ? (_shown['holes'] as Map? ?? const {}).isNotEmpty ? 'Tap a grade or a note to change it, or a hole to remove it' : 'Tap a grade or a note to change it' : 'Tap a grade to change it', style: const TextStyle(fontSize: 13, color: soft))),
                   ),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _total()),
                 if (wrong != null && !typing) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: wrong),
@@ -433,7 +433,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
     // The pen comes at once; it does not wait for the internet.
     final hole = {'points': points, 'at': at};
     setState(() { _fresh = id; _making[id] = hole; });
-    await _holes({id: hole}, '$points points taken off');
+    await _holes({id: hole}, points == 0 ? 'Hole made' : '$points points taken off');
     if (!mounted) return;
     setState(() {
       _making.remove(id);
@@ -484,7 +484,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
                   const Expanded(child: Text('Hole', style: line)),
                   if (sheet.admin) TextButton(onPressed: () => Navigator.pop(c, e), child: const Text('Remove')),
                   const SizedBox(width: 8),
-                  Text('−${e.value['points']}', style: line.copyWith(fontWeight: FontWeight.w700, color: warn)),
+                  Text(e.value['points'] == 0 ? 'No points' : '−${e.value['points']}', style: line.copyWith(fontWeight: FontWeight.w700, color: e.value['points'] == 0 ? soft : warn)),
                 ]),
               ),
           ]),
@@ -495,7 +495,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   }
 
   Future<void> _repair(String id, int points) async {
-    if (!await confirm(context, 'Remove this hole?', 'The student gets the $points points back.', 'Remove')) return;
+    if (!await confirm(context, 'Remove this hole?', points == 0 ? 'It took no points off.' : 'The student gets the $points points back.', 'Remove')) return;
     await _holes({id: null}, 'Hole removed');
   }
 
@@ -531,8 +531,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   Widget? _bottom() {
     if (!_editing) {
       if (!sheet.admin) return null;
-      final full = lostIn(_shown) >= mostHoles;
-      return OutlinedButton(onPressed: _busy || _fresh != null || full ? null : _makeHole, child: Text(full ? 'No more holes: $mostHoles points at most' : 'Make a hole'));
+      return OutlinedButton(onPressed: _busy || _fresh != null ? null : _makeHole, child: const Text('Make a hole'));
     }
     return Row(children: [
       Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Cancel'))),
