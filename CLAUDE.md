@@ -41,7 +41,7 @@ above the keyboard. A new hole shows at once (`_making`) and goes away again if 
 The second part of a lecture. The same pages as Conversation with `song: true`; saved in `content/<level>/lectures/<n>` under `songs`.
 `lib/song.dart` takes the singing out of the music on the admin's phone (called straight from sherpa-onnx's C library: check the structs
 against `c-api.h` when that package changes). The music file is kept in the same `media` pieces, after those of the video, and plays in
-place of the video's sound in the lines the student sings. `who` 2: both together. Students choose who sings each line; that stays on their phone.
+place of the video's sound in the lines the student sings. `who` 2: both together. No line has a singer (`who` -1) until the students choose; that stays on their phone.
 `lib/places.dart`: the cartoon's places and small things, picked from the words of each line; an admin can choose another (`place` in the line).
 
 ## Try it on Android before a release

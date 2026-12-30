@@ -1373,6 +1373,18 @@ void main() {
     app.close();
   });
 
+  test('a line cut in two keeps the sound of each word', () {
+    final texts = 'A rabbit and a monkeytoo, a spider and a box.'.split(' ');
+    final line = Line(1, [for (final (i, t) in texts.indexed) Word(t, 1000 + i * 400, 1350 + i * 400)]);
+    // The joined word is put right first: the rest does not move.
+    final right = retext(line, 'A rabbit and a monkey too, a spider and a box.')!;
+    expect((right.words[4].start, right.words[5].end), (2600 - 50, 3000));
+    final (a, b) = split(right, 6);
+    expect((a.text, b.text), ('A rabbit and a monkey too,', 'a spider and a box.'));
+    expect((a.start, b.start, b.end), (1000, 3000, line.end));
+    expect([for (final w in b.words) w.start], [for (final w in line.words.skip(5)) w.start]);
+  });
+
   test('holes', () {
     expect([for (final p in [5, 10, 15, 20, 25, 30, 35, 60]) holesFor(p)], [[5], [10], [15], [5, 15], [10, 15], [15, 15], [5, 15, 15], [15, 15, 15, 15]]);
     final lecture = <String, dynamic>{'grades': {'exam': 50, 'homework': 100}, 'holes': <String, dynamic>{'a': {'points': 20, 'at': [1, 1, 2, 2]}, 'b': {'points': 10, 'at': [3, 3]}}};
@@ -1540,10 +1552,25 @@ void main() {
       await t.pump(const Duration(milliseconds: 20));
     }
 
-    // The second line is sung together.
-    await t.tap(find.byTooltip('Change who sings line 2'));
+    // Nobody has a line until the students choose.
+    expect(find.text('0 of 4 lines chosen'), findsOneWidget);
+    await shot(t, '53-song-choose');
+    await t.tap(find.text('Be Omar'));
     await settle(t);
+    expect(find.text('First choose the lines of Omar.'), findsOneWidget);
+    expect(video.playing, false);
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+    for (final (line, who) in [(0, 0), (1, 1), (1, 1), (1, 2), (2, 0), (3, 1)]) {
+      final button = find.byKey(ValueKey('line-$line-$who'));
+      await t.ensureVisible(button);
+      await settle(t);
+      await t.tap(button);
+      await settle(t);
+      if (who == 1 && line == 1) expect(kept![1], isIn([1, -1]));
+    }
     expect(kept, [0, 2, 0, 1]);
+    expect(find.text('4 of 4 lines chosen'), findsOneWidget);
     await t.tap(find.text('Be Omar'));
     await t.pump(const Duration(milliseconds: 20));
     await until(700);
@@ -1551,7 +1578,6 @@ void main() {
     await shot(t, '47-song-rain');
     await until(1700);
     expect(video.volume, 0);
-    expect(find.text('Together: your turn'), findsOneWidget);
     await until(3000);
     await shot(t, '48-song-night');
     await until(4000);
@@ -1573,7 +1599,10 @@ void main() {
     VideoPlayerPlatform.instance = video = FakeVideo();
     await t.tap(find.text('By my side'));
     await settle(t);
-    expect(find.descendant(of: find.byTooltip('Change who sings line 2'), matching: find.text('Together')), findsOneWidget);
+    expect(find.text('4 of 4 lines chosen'), findsOneWidget);
+    await t.tap(find.text('Start over'));
+    await settle(t);
+    expect(kept, [-1, -1, -1, -1]);
     await t.tap(find.byType(BackButton));
     await settle(t);
     await t.tap(find.byTooltip('Remove By my side'));

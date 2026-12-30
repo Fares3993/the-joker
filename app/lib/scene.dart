@@ -285,6 +285,7 @@ class SceneScreen extends StatefulWidget {
 
 class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin {
   late final lines = [for (final l in widget.scene['lines'] as List) Line.fromMap(l as Map)];
+  late final _written = [...lines];
   late final _keys = [for (final _ in lines) GlobalKey()];
   late final List<String> names = [for (final n in widget.scene['names'] as List) '$n'];
   ScenePlayer? _player;
@@ -305,9 +306,10 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
       final music = widget.scene['music'] == null ? null : await musicFile(widget.api, widget.level, widget.id, widget.scene);
       final who = widget.song ? await loadParts(widget.id) : null;
       if (!mounted) return;
-      if (who != null && who.length == lines.length) {
-        for (final (i, w) in who.indexed) {
-          lines[i] = lines[i].by(w);
+      if (widget.song) {
+        // Nobody has a line until the students give it to someone.
+        for (var i = 0; i < _written.length; i++) {
+          lines[i] = _written[i].by(who != null && who.length == lines.length ? who[i] : -1);
         }
       }
       final p = ScenePlayer(path, this, () => lines, music: music);
@@ -333,9 +335,58 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
     super.dispose();
   }
 
-  void _next(int i) {
-    setState(() => lines[i] = lines[i].by((lines[i].who + 1) % 3));
-    saveParts(widget.id, [for (final l in lines) l.who]).ignore();
+  /// The student gives line [i] to a singer; a second tap takes it back.
+  void _give(int i, int who) {
+    setState(() => lines[i] = lines[i].by(lines[i].who == who ? -1 : who));
+    _keep();
+  }
+
+  void _keep() => saveParts(widget.id, [for (final l in lines) l.who]).ignore();
+
+  /// The cartoon still sings a line nobody chose yet.
+  List<Line> _sung() => [for (final (i, l) in lines.indexed) l.who < 0 ? _written[i] : l];
+
+  Widget _choices(int i, Line l) => Row(children: [
+    for (final (who, name) in [(0, names[0]), (1, names[1]), (2, 'Both')]) ...[
+      if (who > 0) const SizedBox(width: 6),
+      Expanded(child: Semantics(
+        button: true, selected: l.who == who, label: '$name sings line ${i + 1}', excludeSemantics: true,
+        child: Material(
+          key: ValueKey('line-$i-$who'), color: l.who == who ? voiceColors[who] : Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11), side: BorderSide(color: voiceColors[who].withValues(alpha: l.who == who ? 1 : .5))),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: () => _give(i, who),
+            child: Container(
+              height: 40, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: l.who == who ? ink : voiceColors[who]))),
+            ),
+          ),
+        ),
+      )),
+    ],
+  ]);
+
+  /// How far the two are with choosing.
+  Widget _chosen() {
+    final n = lines.where((l) => l.who >= 0).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(children: [
+        Text(n == lines.length ? 'Every line has a singer. Choose who you are below and sing.' : 'Choose together who sings each line.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+          Text('$n of ${lines.length} lines chosen', style: const TextStyle(fontSize: 14, color: soft)),
+          if (n > 0) TextButton(
+            onPressed: () {
+              setState(() { for (var i = 0; i < lines.length; i++) { lines[i] = lines[i].by(-1); } });
+              _keep();
+            },
+            child: const Text('Start over'),
+          ),
+        ]),
+      ]),
+    );
   }
 
   bool get _two => widget.song && lines.isNotEmpty || lines.any((l) => l.who == 0) && lines.any((l) => l.who == 1);
@@ -358,13 +409,14 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
               CircularProgressIndicator(value: _part == 0 ? null : _part), const SizedBox(height: 18), const Text('Getting the video. Next time it opens without internet.'),
             ]))
           : ListenableBuilder(listenable: p, builder: (_, _) => Column(children: [
-              SceneStage(p, cartoonOf(widget.scene), () => lines, song: widget.song, height: MediaQuery.sizeOf(context).height * .34),
+              SceneStage(p, cartoonOf(widget.scene), _sung, song: widget.song, height: MediaQuery.sizeOf(context).height * .34),
               Expanded(child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                 child: Column(children: [
-                  if (lines.isNotEmpty) Padding(
+                  if (lines.isNotEmpty && widget.song) _chosen()
+                  else if (lines.isNotEmpty) Padding(
                     padding: const EdgeInsets.only(bottom: 14),
-                    child: Text(widget.song ? 'Tap a name to change who sings the line. Tap a word to hear it.' : 'Tap a word to hear it again.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: soft)),
+                    child: const Text('Tap a word to hear it again.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
                   ),
                   for (final (i, l) in lines.indexed) _line(p, i, l),
                 ]),
@@ -377,17 +429,17 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
   Widget _line(ScenePlayer p, int i, Line l) {
     final (current, at) = p.now;
     final live = i == current && (p.playing || p.clip) && at < l.end + 400, right = l.who == 1, mine = p._mine(l);
-    final color = voiceColors[l.who], name = l.who == 2 ? 'Together' : names[l.who];
+    final color = l.who < 0 ? soft : voiceColors[l.who], name = widget.song ? '' : names[l.who];
     final label = Text(
       mine ? (live && p.myTurn ? '$name: your turn' : '$name (you)') : name, overflow: TextOverflow.ellipsis,
       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
     );
     return Padding(
       key: _keys[i],
-      padding: EdgeInsets.only(bottom: 12, left: right ? 30 : l.who == 2 ? 15 : 0, right: right ? 0 : l.who == 2 ? 15 : 30),
+      padding: EdgeInsets.only(bottom: 12, left: !widget.song && right ? 30 : 0, right: widget.song || right ? 0 : 30),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        width: double.infinity, padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
+        width: double.infinity, padding: EdgeInsets.fromLTRB(14, widget.song ? 10 : 6, 6, 12),
         decoration: BoxDecoration(
           color: mine ? const Color(0xFF4A1828) : card,
           borderRadius: BorderRadius.only(topLeft: const Radius.circular(18), topRight: const Radius.circular(18), bottomLeft: Radius.circular(right ? 18 : 4), bottomRight: Radius.circular(right ? 4 : 18)),
@@ -395,22 +447,14 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: !widget.song ? label : Align(alignment: Alignment.centerLeft, child: Tooltip(
-              message: 'Change who sings line ${i + 1}',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => _next(i),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.swap_horiz, size: 19, color: color), const SizedBox(width: 6), Flexible(child: label)]),
-                ),
-              ),
-            ))),
+            Expanded(child: widget.song ? _choices(i, l) : label),
+            if (widget.song) const SizedBox(width: 4),
             IconButton(
               tooltip: 'Hear this line', visualDensity: VisualDensity.compact, icon: Icon(Icons.volume_up_outlined, size: 21, color: color),
               onPressed: () => p.say(l.start, l.end),
             ),
           ]),
+          if (widget.song) const SizedBox(height: 6),
           Wrap(spacing: 1, runSpacing: 2, children: [
             for (final (k, w) in l.words.indexed)
               Semantics(
@@ -450,7 +494,10 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: p.me == who ? gold : cardLine)),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: ready ? () => p.choose(who) : null,
+                  onTap: !ready ? null : () {
+                    if (widget.song && who != null && who < 2 && !lines.any((l) => l.who == who || l.who == 2)) return toast(context, 'First choose the lines of ${names[who]}.');
+                    p.choose(who);
+                  },
                   child: Container(
                     height: 46, alignment: Alignment.center, padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: FittedBox(child: Text(name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.me == who ? ink : cream))),
