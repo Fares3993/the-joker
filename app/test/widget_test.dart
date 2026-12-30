@@ -23,6 +23,7 @@ import 'package:the_joker/course.dart';
 import 'package:the_joker/level.dart';
 import 'package:the_joker/main.dart';
 import 'package:the_joker/offline.dart';
+import 'package:the_joker/opening.dart';
 import 'package:the_joker/cartoon.dart';
 import 'package:the_joker/conversation.dart';
 import 'package:the_joker/paper.dart';
@@ -233,6 +234,7 @@ void main() {
   });
 
   setUpAll(() async {
+    showOpening = false;
     Future<ByteData> file(String p) async => ByteData.sublistView(await File(p).readAsBytes());
     await (FontLoader('Caveat')..addFont(file('assets/fonts/Caveat.ttf'))).load();
     await (FontLoader('Cinzel')..addFont(file('assets/fonts/Cinzel.ttf'))).load();
@@ -2075,6 +2077,49 @@ void main() {
     await settle(t);
     expect(t.takeException(), null);
     await shot(t, '74-puzzle-small');
+  });
+
+  testWidgets('the curtain opens once when the app starts', (t) async {
+    showOpening = true;
+    stageReady.value = false;
+    addTearDown(() => showOpening = false);
+    addTearDown(t.view.reset);
+    t.view
+      ..physicalSize = const Size(780, 1688)
+      ..devicePixelRatio = 2;
+    final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    await t.pumpWidget(JokerApp(backend: b, device: const Device('d', 'Phone', 1, '1.0.0')));
+    await t.pump(const Duration(milliseconds: 100));
+    Finder drapes() => find.byWidgetPredicate((w) => w is CustomPaint && w.painter is DrapePainter);
+    expect(drapes(), findsNWidgets(2));
+    await shot(t, '77-curtain-closed');
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 700));
+    await shot(t, '78-curtain-opening');
+    await t.pump(const Duration(milliseconds: 450));
+    await shot(t, '79-curtain-half');
+    expect(find.text('Your levels'), findsOneWidget, reason: 'the page is already behind it');
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump();
+    expect(drapes(), findsNothing);
+    // The page can be used, and the curtain does not come back.
+    await t.tap(find.text('Honor board'));
+    await settle(t);
+    expect(find.text('The first three of all levels'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    expect(drapes(), findsNothing);
+    await end(t);
+
+    // Without internet nothing is ready; it still opens, so the app can say why.
+    stageReady.value = false;
+    await t.pumpWidget(MaterialApp(home: OpeningCurtain(key: UniqueKey(), child: const Placeholder())));
+    await t.pump(const Duration(milliseconds: 2900));
+    expect(drapes(), findsNWidgets(2));
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pump(const Duration(milliseconds: 1800));
+    await t.pump();
+    expect(drapes(), findsNothing);
   });
 
   test('the app hides any words an admin writes, in three directions', () {

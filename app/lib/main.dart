@@ -9,6 +9,7 @@ import 'backend.dart';
 import 'course.dart';
 import 'firebase_backend.dart';
 import 'offline.dart';
+import 'opening.dart';
 import 'student.dart';
 import 'theme.dart';
 import 'update.dart';
@@ -32,7 +33,7 @@ class JokerApp extends StatelessWidget {
     theme: jokerTheme(),
     builder: (context, child) {
       final b = backend;
-      return b is OfflineBackend ? NetStrip(backend: b, child: child!) : child!;
+      return OpeningCurtain(child: b is OfflineBackend ? NetStrip(backend: b, child: child!) : child!);
     },
     home: Gate(backend: backend, device: device),
   );
@@ -154,6 +155,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
     } catch (e) {
       // Keep the current screen on a brief network drop; the server guards the data anyway.
       if (mounted) setState(() => _error = errorText(e));
+      stageReady.value = true;
     } finally {
       _busy = false;
       if (_again) {
@@ -181,6 +183,7 @@ class _GateState extends State<Gate> with WidgetsBindingObserver {
       _update = update;
       _error = null;
     });
+    stageReady.value = true;
   }
 
   @override

@@ -79,3 +79,6 @@ Found words stay on the phone (`saveParts`).
 
 ## Dedication
 One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib/dedication.dart`.
+
+## Opening
+`lib/opening.dart`: the curtain over the app when it starts; it opens once `stageReady` is set by `Gate`, after 3 seconds at the latest. Tests of other things turn it off (`showOpening`).
