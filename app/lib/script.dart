@@ -9,23 +9,28 @@ class Word {
 }
 
 class Line {
-  const Line(this.who, this.words);
+  const Line(this.who, this.words, [this.place]);
 
-  /// 0 or 1.
+  /// 0 or 1. In a song also 2: both together.
   final int who;
+
+  /// In a song: where the cartoon is during this line, if an admin chose it (`Place`).
+  final int? place;
   final List<Word> words;
   int get start => words.first.start;
   int get end => words.last.end;
   String get text => words.map((w) => w.text).join(' ');
-  Line by(int who) => Line(who, words);
+  Line by(int who) => Line(who, words, place);
+  Line at(int? place) => Line(who, words, place);
 
   Map<String, dynamic> toMap() => {
     'who': who, 'text': text, 'start': [for (final w in words) w.start], 'end': [for (final w in words) w.end],
+    'place': ?place,
   };
 
   static Line fromMap(Map m) {
     final t = '${m['text']}'.split(' '), s = m['start'] as List, e = m['end'] as List;
-    return Line(m['who'], [for (var i = 0; i < min(t.length, s.length); i++) Word(t[i], s[i], e[i])]);
+    return Line(m['who'], [for (var i = 0; i < min(t.length, s.length); i++) Word(t[i], s[i], e[i])], m['place']);
   }
 }
 
@@ -148,7 +153,7 @@ List<Line> toLines(List<List<Word>> said, List<int> who) {
 Line? retext(Line line, String text) {
   final now = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(), old = line.words;
   if (now.isEmpty) return null;
-  if (now.length == old.length) return Line(line.who, [for (var i = 0; i < now.length; i++) Word(now[i], old[i].start, old[i].end)]);
+  if (now.length == old.length) return Line(line.who, [for (var i = 0; i < now.length; i++) Word(now[i], old[i].start, old[i].end)], line.place);
   String plain(String s) => s.toLowerCase().replaceAll(RegExp(r"[^a-z0-9']"), '');
   // The longest run of words that are in both, in order.
   final best = List.generate(old.length + 1, (_) => List.filled(now.length + 1, 0));
@@ -185,11 +190,31 @@ Line? retext(Line line, String text) {
     }
     j = k;
   }
-  return Line(line.who, out);
+  return Line(line.who, out, line.place);
 }
 
 /// Two lines from one, cut before word [at].
-(Line, Line) split(Line line, int at) => (Line(line.who, line.words.sublist(0, at)), Line(line.who, line.words.sublist(at)));
+(Line, Line) split(Line line, int at) => (Line(line.who, line.words.sublist(0, at), line.place), Line(line.who, line.words.sublist(at), line.place));
+
+/// The right words of a song, one line of [text] for each line, with the times of what was
+/// heard ([heard], not empty). Empty lines are left out.
+List<Line> fit(List<Line> heard, String text) {
+  final rows = [for (final r in text.split('\n')) r.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length]..removeWhere((n) => n == 0);
+  final all = retext(Line(0, [for (final l in heard) ...l.words]), text);
+  if (all == null) return heard;
+  final out = <Line>[];
+  var at = 0;
+  for (final n in rows) {
+    final words = all.words.sublist(at, at += n);
+    // Whoever was heard for most of it.
+    final time = [0, 0, 0];
+    for (final l in heard) {
+      time[l.who] += max(0, min(l.end, words.last.end) - max(l.start, words.first.start));
+    }
+    out.add(Line(time.indexOf(time.reduce(max)), words));
+  }
+  return out;
+}
 
 /// 16 bit sound at any rate, as the 16000 Hz the recogniser wants.
 Float32List to16k(Int16List pcm, int rate) {

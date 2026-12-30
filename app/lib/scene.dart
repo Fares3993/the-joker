@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -10,44 +11,61 @@ import 'package:video_player/video_player.dart';
 
 import 'backend.dart';
 import 'cartoon.dart';
+import 'places.dart';
 import 'script.dart';
 import 'theme.dart';
 
-/// The two people in a scene.
-const voiceColors = [gold, Color(0xFFD3D9E2)];
+/// The two people in a scene, and in a song both together.
+const voiceColors = [gold, Color(0xFFD3D9E2), Color(0xFFF0A3B4)];
 
 /// The video of a scene on this phone, downloaded the first time.
 Future<String> Function(Backend api, int level, String id, Map scene, void Function(double) progress) sceneFile = _sceneFile;
 
 Future<String> _sceneFile(Backend api, int level, String id, Map scene, void Function(double) progress) async {
   final dir = await Directory('${(await getApplicationSupportDirectory()).path}/scenes').create();
-  final file = File('${dir.path}/$id.mp4'), parts = scene['parts'] as int;
+  return _fetch(api, level, id, File('${dir.path}/$id.mp4'), 0, scene['parts'], scene['size'], progress);
+}
+
+/// The music of a song without its singing: its pieces come after those of the video.
+Future<String> Function(Backend api, int level, String id, Map scene) musicFile = _musicFile;
+
+Future<String> _musicFile(Backend api, int level, String id, Map scene) async {
+  final dir = await Directory('${(await getApplicationSupportDirectory()).path}/scenes').create();
+  return _fetch(api, level, id, File('${dir.path}/$id.m4a'), scene['parts'], scene['music']['parts'], scene['music']['size'], (_) {});
+}
+
+Future<String> _fetch(Backend api, int level, String id, File file, int first, int parts, int size, void Function(double) progress) async {
   if (await file.exists()) return file.path;
   final tmp = File('${file.path}.part'), out = tmp.openWrite();
   try {
     for (var i = 0; i < parts; i++) {
-      out.add(await api.call('media', {'p_level': level, 'p_id': id, 'p_part': i}) as Uint8List);
+      out.add(await api.call('media', {'p_level': level, 'p_id': id, 'p_part': first + i}) as Uint8List);
       progress((i + 1) / parts);
     }
   } finally {
     await out.close();
   }
-  if (await tmp.length() != scene['size']) throw const FileSystemException('incomplete');
+  if (await tmp.length() != size) throw const FileSystemException('incomplete');
   return (await tmp.rename(file.path)).path;
 }
 
 /// Plays a video and knows, frame by frame, where it is.
 class ScenePlayer extends ChangeNotifier {
-  ScenePlayer(String path, TickerProvider vsync, this._lines) : video = VideoPlayerController.file(File(path)) {
+  ScenePlayer(String path, TickerProvider vsync, this._lines, {String? music})
+    : video = VideoPlayerController.file(File(path), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: music != null)),
+      music = music == null ? null : VideoPlayerController.file(File(music), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true)) {
     _ticker = vsync.createTicker((t) {
       _clock += max(0, t.inMilliseconds - _ticked);
       _ticked = t.inMilliseconds;
       _tick();
     });
-    ready = video.initialize().then((_) => notifyListeners());
+    ready = Future.wait([video.initialize(), ?this.music?.initialize().then((_) => this.music!.setVolume(0))]).then((_) => notifyListeners());
   }
 
   final VideoPlayerController video;
+
+  /// The same song without singing. It runs along unheard, and is heard in the student's lines.
+  final VideoPlayerController? music;
   final List<Line> Function() _lines;
   late final Ticker _ticker;
   late final Future<void> ready;
@@ -55,8 +73,9 @@ class ScenePlayer extends ChangeNotifier {
   /// Milliseconds this has been running, at the last frame, and at the last report.
   int _clock = 0, _ticked = 0, _reported = 0;
 
-  /// Whose words the student says: 0, 1, or null to just watch.
+  /// Whose words the student says: 0, 1, in a song also 2 for all of it, or null to just watch.
   int? me;
+  bool _mine(Line l) => me != null && (me == 2 || l.who == me || l.who == 2);
 
   bool playing = false;
   int _seen = -1, _clipEnd = -1, _done = -1;
@@ -88,7 +107,7 @@ class ScenePlayer extends ChangeNotifier {
   bool get myTurn {
     if (me == null || clip || !playing) return false;
     final i = _line(position), l = _lines();
-    return i >= 0 && l[i].who == me && position <= l[i].end + 60;
+    return i >= 0 && _mine(l[i]) && position <= l[i].end + 60;
   }
 
   void _tick() {
@@ -102,14 +121,15 @@ class ScenePlayer extends ChangeNotifier {
     if (clip) {
       if (at >= _clipEnd) pause();
     } else if (me != null) {
-      final l = i < 0 ? null : lines[i], mine = l != null && l.who == me && i > _done;
+      final l = i < 0 ? null : lines[i], mine = l != null && _mine(l) && i > _done;
       if (mine && at >= l.end) _done = i;
       final next = i + 1 < lines.length ? lines[i + 1] : null;
-      final quiet = (mine && at < l.end + 40) || (next != null && next.who == me && next.start - at < 130 && (l == null || at >= l.end - 20));
+      final quiet = me == 2 || (mine && at < l.end + 40) || (next != null && _mine(next) && next.start - at < 130 && (l == null || at >= l.end - 20));
       _volume(quiet ? 0 : 1);
     }
     if (!clip && playing && length > 0 && (at >= length - 30 || video.value.isCompleted) && !video.value.isPlaying) {
       playing = false;
+      unawaited(music?.pause());
       _stop();
     }
     notifyListeners();
@@ -121,7 +141,13 @@ class ScenePlayer extends ChangeNotifier {
   }
 
   void _volume(double v) {
-    if (video.value.volume != v) unawaited(video.setVolume(v));
+    if (video.value.volume == v) return;
+    unawaited(video.setVolume(v));
+    final m = music;
+    if (m == null) return;
+    unawaited(m.setVolume(1 - v));
+    // They may have drifted apart; it is only put right while it starts to be heard.
+    if (v == 0 && (m.value.position - video.value.position).inMilliseconds.abs() > 300) unawaited(m.seekTo(video.value.position));
   }
 
   Future<void> _run(Future<void> Function() f) async {
@@ -135,11 +161,11 @@ class ScenePlayer extends ChangeNotifier {
 
   Future<void> _start(int from, {bool jump = true}) async {
     await _run(() async {
-      if (jump) await video.seekTo(Duration(milliseconds: max(0, from)));
+      if (jump) await Future.wait([for (final v in [video, ?music]) v.seekTo(Duration(milliseconds: max(0, from)))]);
       final l = _lines(), i = _line(from);
       _done = i >= 0 && from >= l[i].end - 60 ? i : i - 1;
-      if (clip || me == null) await video.setVolume(1);
-      await video.play();
+      if (clip || me == null) _volume(1);
+      await Future.wait([for (final v in [video, ?music]) v.play()]);
     });
     if (_closed) return;
     playing = true;
@@ -172,6 +198,7 @@ class ScenePlayer extends ChangeNotifier {
     playing = false;
     _stop();
     unawaited(video.pause());
+    unawaited(music?.pause());
     notifyListeners();
   }
 
@@ -185,6 +212,7 @@ class ScenePlayer extends ChangeNotifier {
     _closed = true;
     _ticker.dispose();
     video.dispose();
+    music?.dispose();
     super.dispose();
   }
 }
@@ -194,7 +222,8 @@ List<int>? cartoonOf(Map scene) => (scene['cartoon'] as List?)?.cast<int>();
 
 /// What is seen of a scene: its video, or cartoon people saying the same words.
 class SceneStage extends StatelessWidget {
-  const SceneStage(this.player, this.cartoon, this.lines, {super.key, this.height = 250});
+  const SceneStage(this.player, this.cartoon, this.lines, {super.key, this.height = 250, this.song = false});
+  final bool song;
   final ScenePlayer player;
   final List<int>? cartoon;
   final List<Line> Function() lines;
@@ -204,7 +233,7 @@ class SceneStage extends StatelessWidget {
       ? SceneVideo(player, height: height)
       : ConstrainedBox(
           constraints: BoxConstraints(maxHeight: height),
-          child: Center(heightFactor: 1, child: Cartoon(people: cartoon!, lines: lines, now: () => player.playing ? player.position : null)),
+          child: Center(heightFactor: 1, child: Cartoon(song: song, people: cartoon!, lines: lines, now: () => player.playing ? player.position : null)),
         );
 }
 
@@ -225,9 +254,27 @@ class SceneVideo extends StatelessWidget {
   );
 }
 
+/// Who sings each line, as the students of this phone chose it.
+Future<List<int>?> Function(String id) loadParts = _loadParts;
+Future<void> Function(String id, List<int> who) saveParts = _saveParts;
+
+Future<File> _partsFile(String id) async => File('${(await Directory('${(await getApplicationSupportDirectory()).path}/scenes').create()).path}/$id.json');
+Future<List<int>?> _loadParts(String id) async {
+  try {
+    return (jsonDecode(await (await _partsFile(id)).readAsString()) as List).cast<int>();
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _saveParts(String id, List<int> who) async => (await _partsFile(id)).writeAsString(jsonEncode(who));
+
 /// A scene for students: watch it, hear any word again, or play one of the two people.
 class SceneScreen extends StatefulWidget {
-  const SceneScreen(this.api, this.level, this.id, this.scene, {super.key});
+  const SceneScreen(this.api, this.level, this.id, this.scene, {super.key, this.song = false});
+
+  /// Two students sing it together, and choose who sings which lines.
+  final bool song;
   final Backend api;
   final int level;
   final String id;
@@ -255,8 +302,15 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
     setState(() => _error = null);
     try {
       final path = await sceneFile(widget.api, widget.level, widget.id, widget.scene, (p) { if (mounted) setState(() => _part = p); });
+      final music = widget.scene['music'] == null ? null : await musicFile(widget.api, widget.level, widget.id, widget.scene);
+      final who = widget.song ? await loadParts(widget.id) : null;
       if (!mounted) return;
-      final p = ScenePlayer(path, this, () => lines);
+      if (who != null && who.length == lines.length) {
+        for (final (i, w) in who.indexed) {
+          lines[i] = lines[i].by(w);
+        }
+      }
+      final p = ScenePlayer(path, this, () => lines, music: music);
       setState(() => _player = p);
       p.addListener(_follow);
       await p.ready;
@@ -279,7 +333,12 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
     super.dispose();
   }
 
-  bool get _two => lines.any((l) => l.who == 0) && lines.any((l) => l.who == 1);
+  void _next(int i) {
+    setState(() => lines[i] = lines[i].by((lines[i].who + 1) % 3));
+    saveParts(widget.id, [for (final l in lines) l.who]).ignore();
+  }
+
+  bool get _two => widget.song && lines.isNotEmpty || lines.any((l) => l.who == 0) && lines.any((l) => l.who == 1);
 
   @override
   Widget build(BuildContext context) {
@@ -299,13 +358,13 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
               CircularProgressIndicator(value: _part == 0 ? null : _part), const SizedBox(height: 18), const Text('Getting the video. Next time it opens without internet.'),
             ]))
           : ListenableBuilder(listenable: p, builder: (_, _) => Column(children: [
-              SceneStage(p, cartoonOf(widget.scene), () => lines, height: MediaQuery.sizeOf(context).height * .34),
+              SceneStage(p, cartoonOf(widget.scene), () => lines, song: widget.song, height: MediaQuery.sizeOf(context).height * .34),
               Expanded(child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                 child: Column(children: [
-                  if (lines.isNotEmpty) const Padding(
-                    padding: EdgeInsets.only(bottom: 14),
-                    child: Text('Tap a word to hear it again.', style: TextStyle(fontSize: 14, color: soft)),
+                  if (lines.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Text(widget.song ? 'Tap a name to change who sings the line. Tap a word to hear it.' : 'Tap a word to hear it again.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: soft)),
                   ),
                   for (final (i, l) in lines.indexed) _line(p, i, l),
                 ]),
@@ -317,11 +376,15 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
 
   Widget _line(ScenePlayer p, int i, Line l) {
     final (current, at) = p.now;
-    final live = i == current && (p.playing || p.clip) && at < l.end + 400, right = l.who == 1, mine = p.me == l.who;
-    final color = voiceColors[l.who];
+    final live = i == current && (p.playing || p.clip) && at < l.end + 400, right = l.who == 1, mine = p._mine(l);
+    final color = voiceColors[l.who], name = l.who == 2 ? 'Together' : names[l.who];
+    final label = Text(
+      mine ? (live && p.myTurn ? '$name: your turn' : '$name (you)') : name, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
+    );
     return Padding(
       key: _keys[i],
-      padding: EdgeInsets.only(bottom: 12, left: right ? 30 : 0, right: right ? 0 : 30),
+      padding: EdgeInsets.only(bottom: 12, left: right ? 30 : l.who == 2 ? 15 : 0, right: right ? 0 : l.who == 2 ? 15 : 30),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         width: double.infinity, padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
@@ -332,10 +395,17 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(
-              mine ? (live && p.myTurn ? '${names[l.who]}: your turn' : '${names[l.who]} (you)') : names[l.who],
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
-            )),
+            Expanded(child: !widget.song ? label : Align(alignment: Alignment.centerLeft, child: Tooltip(
+              message: 'Change who sings line ${i + 1}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _next(i),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.swap_horiz, size: 19, color: color), const SizedBox(width: 6), Flexible(child: label)]),
+                ),
+              ),
+            ))),
             IconButton(
               tooltip: 'Hear this line', visualDensity: VisualDensity.compact, icon: Icon(Icons.volume_up_outlined, size: 21, color: color),
               onPressed: () => p.say(l.start, l.end),
@@ -373,7 +443,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_two) ...[
           Row(children: [
-            for (final (who, name) in [(null, 'Watch'), (0, 'Be ${names[0]}'), (1, 'Be ${names[1]}')]) ...[
+            for (final (who, name) in [(null, widget.song ? 'Listen' : 'Watch'), (0, 'Be ${names[0]}'), (1, 'Be ${names[1]}'), if (widget.song) (2, 'Together')]) ...[
               if (who != null) const SizedBox(width: 8),
               Expanded(child: Material(
                 color: p.me == who ? gold : card,
@@ -412,7 +482,8 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
 typedef Draft = ({String title, List<String> names, List<Line> lines, List<int>? cartoon});
 
 class SceneEditor extends StatefulWidget {
-  const SceneEditor(this.path, this.draft, {super.key, required this.save});
+  const SceneEditor(this.path, this.draft, {super.key, required this.save, this.song = false});
+  final bool song;
   final String path;
   final Draft draft;
 
@@ -451,13 +522,33 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
     super.dispose();
   }
 
-  String _name(int who) => _names[who].text.trim().isEmpty ? 'Person ${who + 1}' : _names[who].text.trim();
+  String _name(int who) => who == 2 ? 'Together' : _names[who].text.trim().isEmpty ? '$_person ${who + 1}' : _names[who].text.trim();
+  String get _person => widget.song ? 'Singer' : 'Person';
+
+  /// The lines as they are written now.
+  late List<Line> _now = _written();
+  List<Line> _written() => [for (final (l, c) in _rows) retext(l, c.text) ?? l];
+
+  Future<void> _paste() async {
+    final text = await Navigator.push(context, MaterialPageRoute<String>(builder: (_) => const _LyricsScreen()));
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    // With nothing heard, the words share the whole song.
+    final heard = _rows.isEmpty ? [Line(0, [Word('', 0, max(1000, _player.length))])] : [for (final r in _rows) r.$1];
+    setState(() {
+      _changed = true;
+      _old.addAll([for (final r in _rows) r.$2]);
+      _rows.replaceRange(0, _rows.length, [for (final l in fit(heard, text)) (l, TextEditingController(text: l.text))]);
+    });
+  }
 
   /// Enter inside a line cuts it in two there.
   void _typed(int i, String text) {
     _changed = true;
     final cut = text.indexOf('\n');
-    if (cut < 0) return;
+    if (cut < 0) {
+      if (widget.song) setState(() {});
+      return;
+    }
     final before = text.substring(0, cut).trim(), after = text.substring(cut + 1).replaceAll('\n', ' ').trim();
     final (line, field) = _rows[i];
     final words = before.isEmpty ? 0 : before.split(RegExp(r'\s+')).length, whole = retext(line, '$before $after');
@@ -479,7 +570,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
     setState(() { _part = 0; _error = null; });
     try {
       await widget.save(
-        (title: _title.text.trim().isEmpty ? 'Video' : _title.text.trim(), names: [_name(0), _name(1)], lines: lines, cartoon: _drawn ? _people : null),
+        (title: _title.text.trim().isEmpty ? (widget.song ? 'Song' : 'Video') : _title.text.trim(), names: [_name(0), _name(1)], lines: lines, cartoon: _drawn ? _people : null),
         (p) { if (mounted) setState(() => _part = p); },
       );
       if (mounted) Navigator.pop(context, true);
@@ -500,12 +591,13 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   );
 
   Widget _page(BuildContext context) {
+    _now = _written();
     final screen = MediaQuery.sizeOf(context), typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
-      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0, foregroundColor: cream, title: Text('Edit conversation', style: title(22))),
+      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0, foregroundColor: cream, title: Text(widget.song ? 'Edit song' : 'Edit conversation', style: title(22))),
       body: Column(children: [
         // The keyboard needs the room.
-        if (!typing) SceneStage(_player, _drawn ? [..._people] : null, () => [for (final r in _rows) r.$1], height: min(screen.width * .625, screen.height * .295)),
+        if (!typing) SceneStage(_player, _drawn ? [..._people] : null, () => _now, song: widget.song, height: min(screen.width * .625, screen.height * .295)),
         TabBar(
           controller: _tabs, indicatorColor: gold, indicatorSize: TabBarIndicatorSize.tab, labelColor: gold, unselectedLabelColor: soft, dividerColor: cardLine,
           labelStyle: const TextStyle(fontFamily: 'Plex', fontSize: 16, fontWeight: FontWeight.w700),
@@ -529,7 +621,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   }
 
   Widget _peopleTab() => ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), children: [
-    TextField(controller: _title, maxLength: 80, onChanged: (_) => _changed = true, decoration: const InputDecoration(labelText: 'Title', hintText: 'Jane and Chris', counterText: '')),
+    TextField(controller: _title, maxLength: 80, onChanged: (_) => _changed = true, decoration: InputDecoration(labelText: 'Title', hintText: widget.song ? 'Name of the song' : 'Jane and Chris', counterText: '')),
     const SizedBox(height: 12),
     Row(children: [
       for (final who in [0, 1]) ...[
@@ -537,7 +629,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
         Expanded(
           child: TextField(
             controller: _names[who], maxLength: 20, onChanged: (_) => setState(() => _changed = true),
-            decoration: InputDecoration(labelText: who == 0 ? 'First person' : 'Second person', labelStyle: TextStyle(color: voiceColors[who]), hintText: 'Person ${who + 1}', counterText: ''),
+            decoration: InputDecoration(labelText: '${who == 0 ? 'First' : 'Second'} ${_person.toLowerCase()}', labelStyle: TextStyle(color: voiceColors[who]), hintText: '$_person ${who + 1}', counterText: ''),
           ),
         ),
       ],
@@ -579,9 +671,16 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
     ],
   ]);
 
-  Widget _wordsTab() => ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), children: [
+  Widget _wordsTab() {
+    final places = widget.song ? placesOf(_now) : const <Place>[];
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), children: [
+    if (widget.song) Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: OutlinedButton.icon(onPressed: _paste, icon: const Icon(Icons.content_paste), label: const Text('Paste the right lyrics')),
+    ),
     Text(
-      _rows.isEmpty ? 'No English speech was found. Students can still watch the video.'
+      _rows.isEmpty && widget.song ? 'No words were found. Paste the lyrics, and they are spread over the song.'
+          : _rows.isEmpty ? 'No English speech was found. Students can still watch the video.'
           : 'Correct what is wrong. Tap the name to change who says the line. Press Enter inside a line to cut it in two. Empty a line to remove it.',
       style: const TextStyle(fontSize: 15, height: 1.45, color: soft),
     ),
@@ -595,14 +694,60 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
           Row(children: [
             Flexible(child: TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: voiceColors[l.who]),
-              onPressed: () => setState(() { _changed = true; _rows[i] = (l.by(1 - l.who), c); }),
+              onPressed: () => setState(() { _changed = true; _rows[i] = (l.by((l.who + 1) % (widget.song ? 3 : 2)), c); }),
               icon: const Icon(Icons.swap_horiz), label: Text(_name(l.who), overflow: TextOverflow.ellipsis),
             )),
             const SizedBox(width: 8),
             IconButton(tooltip: 'Hear this line', icon: Icon(Icons.volume_up_outlined, color: voiceColors[l.who]), onPressed: () => _player.say(l.start, l.end)),
+            if (widget.song && _drawn) PopupMenuButton<int>(
+              tooltip: 'Place of line ${i + 1}', color: card,
+              onSelected: (p) => setState(() { _changed = true; _rows[i] = (l.at(p < 0 ? null : p), c); }),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: -1, child: Text('From the words')),
+                for (final p in Place.values) PopupMenuItem(value: p.index, child: Row(children: [Icon(p.icon, size: 21, color: gold), const SizedBox(width: 12), Text(p.label)])),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(places[i].icon, size: 21, color: soft), const SizedBox(width: 5), Text(places[i].label, style: const TextStyle(fontSize: 14, color: soft))]),
+              ),
+            ),
           ]),
           TextField(controller: c, maxLines: null, textInputAction: TextInputAction.newline, keyboardType: TextInputType.multiline, onChanged: (t) => _typed(i, t)),
         ]),
       ),
-  ]);
+    ]);
+  }
+}
+
+/// The words of a song, pasted from anywhere. Gives the text.
+class _LyricsScreen extends StatefulWidget {
+  const _LyricsScreen();
+  @override
+  State<_LyricsScreen> createState() => _LyricsScreenState();
+}
+
+class _LyricsScreenState extends State<_LyricsScreen> {
+  final _text = TextEditingController();
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Lyrics', style: title(22))),
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Paste all the words in the order they are sung, one line under the other. They replace what the app wrote.', style: TextStyle(fontSize: 15, height: 1.45, color: soft)),
+          const SizedBox(height: 14),
+          Expanded(child: TextField(controller: _text, expands: true, maxLines: null, minLines: null, textAlignVertical: TextAlignVertical.top, decoration: const InputDecoration(hintText: 'Lyrics'))),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: () => Navigator.pop(context, _text.text), child: const Text('Use these words')),
+        ]),
+      ),
+    ),
+  );
 }

@@ -169,9 +169,9 @@ class FirebaseBackend implements Backend {
         return (await _lecture(p).get(_online)).data() ?? <String, dynamic>{};
       // 'videos' held YouTube links in 1.1.6; nothing reads it now.
       case 'admin_save_scene':
-        return _lecture(p).set({'scenes': {p['p_id']: p['p_scene']}, 'videos': FieldValue.delete()}, SetOptions(merge: true));
+        return _lecture(p).set({p['p_kind'] ?? 'scenes': {p['p_id']: p['p_scene']}, 'videos': FieldValue.delete()}, SetOptions(merge: true));
       case 'admin_delete_scene':
-        final b = _db.batch()..set(_lecture(p), {'scenes': {p['p_id']: FieldValue.delete()}}, SetOptions(merge: true));
+        final b = _db.batch()..set(_lecture(p), {p['p_kind'] ?? 'scenes': {p['p_id']: FieldValue.delete()}}, SetOptions(merge: true));
         for (var i = 0; i < p['p_parts']; i++) {
           b.delete(_media({...p, 'p_part': i}));
         }

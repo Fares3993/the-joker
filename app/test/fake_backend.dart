@@ -134,7 +134,7 @@ class FakeBackend implements Backend {
       case 'media':
         return media['${p['p_id']}_${p['p_part']}'];
       case 'admin_save_scene' || 'admin_delete_scene':
-        mergeScene(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_scene' ? p['p_scene'] : null);
+        mergeScene(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_scene' ? p['p_scene'] : null, p['p_kind']);
       case 'ranking':
         return ranks[p['p_level']] ?? [];
       case 'sheet':

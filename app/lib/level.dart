@@ -416,6 +416,13 @@ class LessonScreen extends StatelessWidget {
             onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit))),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: _Tile(
+            'Performance', Icons.mic_external_on_outlined,
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit, song: true))),
+          ),
+        ),
       ],
     ),
   );

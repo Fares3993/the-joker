@@ -36,3 +36,10 @@ No part ever reaches 10 below version 2: 1.1.9, then 1.2.0 ... 1.2.9, then 1.3.0
 ## Lecture grades page
 One screen without scrolling (`_view` in `sheet.dart`). Grades and notes are typed on the paper itself (`PaperEdit`); the page moves up
 above the keyboard. A new hole shows at once (`_making`) and goes away again if the server refuses it. An admin taps a hole to remove it.
+
+## Performance (songs)
+The second part of a lecture. The same pages as Conversation with `song: true`; saved in `content/<level>/lectures/<n>` under `songs`.
+`lib/song.dart` takes the singing out of the music on the admin's phone (called straight from sherpa-onnx's C library: check the structs
+against `c-api.h` when that package changes). The music file is kept in the same `media` pieces, after those of the video, and plays in
+place of the video's sound in the lines the student sings. `who` 2: both together. Students choose who sings each line; that stays on their phone.
+`lib/places.dart`: the cartoon's places and small things, picked from the words of each line; an admin can choose another (`place` in the line).

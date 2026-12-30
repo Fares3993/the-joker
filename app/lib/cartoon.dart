@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'places.dart';
 import 'script.dart';
 
 /// How a cartoon person looks. A scene keeps two numbers from [looks].
@@ -46,9 +47,11 @@ const looks = [
   };
 }
 
-/// Two cartoon people on a park bench. The one whose words are said speaks.
+/// Two cartoon people. The one whose words are said speaks. In a conversation they sit on a park
+/// bench; in a [song] they hold microphones, and the place around them follows the words.
 class Cartoon extends StatefulWidget {
-  const Cartoon({super.key, required this.people, required this.lines, required this.now});
+  const Cartoon({super.key, required this.people, required this.lines, required this.now, this.song = false});
+  final bool song;
   final List<int> people;
   final List<Line> Function() lines;
 
@@ -67,7 +70,7 @@ class _CartoonState extends State<Cartoon> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _ticker = createTicker((t) {
-      _pose.move((t - _last).inMicroseconds / 1e6, widget.lines(), widget.now());
+      _pose.move((t - _last).inMicroseconds / 1e6, widget.lines(), widget.now(), song: widget.song);
       _last = t;
     })..start();
   }
@@ -82,7 +85,7 @@ class _CartoonState extends State<Cartoon> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: 16 / 10,
-    child: ClipRect(child: RepaintBoundary(child: CustomPaint(painter: _ScenePainter(widget.people, _pose), size: Size.infinite))),
+    child: ClipRect(child: RepaintBoundary(child: CustomPaint(painter: _ScenePainter(widget.people, _pose, widget.song), size: Size.infinite))),
   );
 }
 
@@ -91,14 +94,43 @@ class _Pose extends ChangeNotifier {
   double time = 0, focus = 0, zoom = 0;
   final open = [0.0, 0.0], wide = [.5, .5], talk = [0.0, 0.0], brow = [0.0, 0.0];
 
-  void move(double dt, List<Line> lines, int? at) {
+  /// In a song: where they are, where they were before it, and how far the change is.
+  Place place = Place.stage, before = Place.stage;
+  double change = 1, groove = 0, much = 0;
+  Thing thing = Thing.note;
+
+  void _song(double dt, List<Line> lines, int? at) {
+    final playing = at != null, i = !playing ? -1 : lines.lastIndexWhere((l) => at >= l.start - 500);
+    // Before it plays, the first line shows where it begins.
+    final now = lines.isEmpty ? Place.stage : playing && i < 0 ? place : placesOf(lines)[max(0, i)];
+    if (_first) {
+      place = before = now;
+    } else if (now != place && change >= 1 && (playing || i < 0 && at == null)) {
+      before = place;
+      place = now;
+      change = 0;
+    }
+    _first = false;
+    change = min(1, change + dt * 1.6);
+    groove += ((playing ? 1 : 0) - groove) * (1 - exp(-dt * 3));
+    final wanted = i < 0 || at! > lines[i].end + 700 ? null : thingIn(lines[i]) ?? (place == Place.stage ? Thing.note : null);
+    // One kind goes before another comes.
+    final show = wanted == thing;
+    if (wanted != null && !show && much < .05) thing = wanted;
+    much += ((show ? 1 : 0) - much) * (1 - exp(-dt * 3));
+  }
+
+  bool _first = true;
+
+  void move(double dt, List<Line> lines, int? at, {bool song = false}) {
     time += dt;
     dt = min(dt, .1);
+    if (song) _song(dt, lines, at);
     final i = at == null ? -1 : lines.lastIndexWhere((l) => at >= l.start - 60 && at <= l.end + 250);
     final word = i < 0 ? null : lines[i].words.where((w) => at! >= w.start && at < w.end).firstOrNull;
     void glide(List<double> v, int k, double to, double speed) => v[k] += (to - v[k]) * (1 - exp(-dt * speed));
     for (final who in [0, 1]) {
-      final speaks = i >= 0 && lines[i].who == who;
+      final speaks = i >= 0 && (lines[i].who == who || lines[i].who == 2);
       final (o, w) = speaks && word != null ? mouthAt(word, at!) : (0.0, .5);
       glide(open, who, o, 26);
       glide(wide, who, w, 20);
@@ -106,7 +138,7 @@ class _Pose extends ChangeNotifier {
       glide(brow, who, speaks && lines[i].text.endsWith('?') ? 1 : 0, 7);
     }
     final camera = [focus, zoom];
-    glide(camera, 0, i < 0 ? 0 : lines[i].who == 0 ? -1 : 1, 2.6);
+    glide(camera, 0, i < 0 || lines[i].who == 2 ? 0 : lines[i].who == 0 ? -1 : 1, 2.6);
     glide(camera, 1, i < 0 ? 0 : 1, 2.6);
     focus = camera[0];
     zoom = camera[1];
@@ -125,7 +157,8 @@ Paint _line(Color c, double width) => Paint()
   ..strokeJoin = StrokeJoin.round;
 
 class _ScenePainter extends CustomPainter {
-  _ScenePainter(this.people, this.pose) : super(repaint: pose);
+  _ScenePainter(this.people, this.pose, this.song) : super(repaint: pose);
+  final bool song;
   final List<int> people;
   final _Pose pose;
 
@@ -142,6 +175,10 @@ class _ScenePainter extends CustomPainter {
       canvas.restore();
     }
 
+    if (song) {
+      _sung(canvas, layer);
+      return;
+    }
     _sky(canvas);
     layer(.25, () => _far(canvas));
     layer(.55, () => _garden(canvas));
@@ -157,6 +194,48 @@ class _ScenePainter extends CustomPainter {
     });
     layer(1.7, () => _near(canvas));
     canvas.drawRect(const Rect.fromLTWH(0, 0, 960, 600), Paint()..shader = ui.Gradient.radial(const Offset(480, 280), 640, [const Color(0x00180810), const Color(0x00180810), const Color(0x59180810)], [0, .62, 1]));
+  }
+
+  void _place(Canvas c, Place p, void Function(double, void Function()) layer) {
+    if (p != Place.garden) return paintPlace(c, p, pose.time, layer);
+    _sky(c);
+    layer(.25, () => _far(c));
+    layer(.55, () => _garden(c));
+  }
+
+  void _sung(Canvas c, void Function(double, void Function()) layer) {
+    const all = Rect.fromLTWH(0, 0, 960, 600);
+    final k = Curves.easeInOut.transform(pose.change);
+    if (k < 1) _place(c, pose.before, layer);
+    if (k > 0) {
+      if (k < 1) c.saveLayer(all, Paint()..color = Color.fromRGBO(0, 0, 0, k));
+      _place(c, pose.place, layer);
+      if (k < 1) c.restore();
+    }
+    if (pose.much > .02) layer(.8, () => paintThings(c, pose.thing, pose.time, pose.much));
+    final (a, x) = lightOf(pose.before);
+    final (b, y) = lightOf(pose.place);
+    // The light of the place falls on the people too.
+    c.saveLayer(all, Paint()..colorFilter = ColorFilter.mode(Color.lerp(a, b, k)!.withValues(alpha: x + (y - x) * k), BlendMode.srcATop));
+    layer(1, () {
+      for (final who in [0, 1]) {
+        final t = pose.time + who * 1.7, beat = pose.time * 5.2;
+        c.save();
+        c.translate(who == 0 ? 300 : 660, 410 - pose.groove * (4 + 5 * sin(beat).abs()));
+        c.scale(who == 1 ? -1.14 : 1.14, 1.14);
+        c.rotate(sin(beat / 2 + who * pi) * .028 * pose.groove);
+        paintPerson(c, looks[people[who] % looks.length], time: t, open: pose.open[who], wide: pose.wide[who], talk: pose.talk[who], mic: true);
+        c.restore();
+      }
+    });
+    c.restore();
+    for (final (p, part) in [if (k < 1) (pose.before, 1 - k), (pose.place, k)]) {
+      if (p != Place.rain && p != Place.snow) continue;
+      if (part < 1) c.saveLayer(all, Paint()..color = Color.fromRGBO(0, 0, 0, part));
+      paintWeather(c, p, pose.time);
+      if (part < 1) c.restore();
+    }
+    c.drawRect(all, Paint()..shader = ui.Gradient.radial(const Offset(480, 280), 640, [const Color(0x00180810), const Color(0x00180810), const Color(0x59180810)], [0, .62, 1]));
   }
 
   void _sky(Canvas c) {
@@ -255,11 +334,11 @@ class _ScenePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ScenePainter old) => old.people != people;
+  bool shouldRepaint(_ScenePainter old) => old.people != people || old.song != song;
 }
 
 /// A person sitting and looking to the right, the middle of the collar at the origin.
-void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wide = .5, double talk = 0, double brow = 0}) {
+void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wide = .5, double talk = 0, double brow = 0, bool mic = false}) {
   final breath = sin(time * 1.7) * 1.6, topShade = _dark(k.top, .22), skinShade = _dark(k.skin, .17), hairShade = _light(k.hair, .1);
   // A raised hand while speaking, moving a little with the words.
   final lift = Curves.easeInOut.transform(talk.clamp(0, 1)), beat = sin(time * 4.3) * 7 * lift;
@@ -348,8 +427,17 @@ void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wid
 
   _head(c, k, time: time, open: open, wide: wide, talk: talk, brow: brow, skinShade: skinShade, hairShade: hairShade);
 
-  // The near arm rests on the lap.
-  arm(const Offset(-78, 62), const Offset(-98, 166), const Offset(-18, 212), k.scarf == null ? _light(k.top, .05) : k.top);
+  if (mic) {
+    // Up to the mouth to sing, at the chest to wait.
+    final to = Offset.lerp(const Offset(34, 60), const Offset(46, -34), lift)!, from = to + const Offset(-14, 66);
+    c..drawLine(to, from, _line(const Color(0xFF2B2630), 13))..drawLine(to + const Offset(-1, 12), to + const Offset(-3, 18), _line(const Color(0xFFF0C26B), 15))
+      ..drawCircle(to, 15, _fill(const Color(0xFF8D8A96)))..drawCircle(to + const Offset(-4, -5), 5, _fill(const Color(0xFFC9C7D1)));
+    final wrist = from + const Offset(-26, 14);
+    arm(const Offset(-78, 62), Offset.lerp(const Offset(-74, 180), const Offset(-66, 158), lift)!, wrist, k.scarf == null ? _light(k.top, .05) : k.top);
+  } else {
+    // The near arm rests on the lap.
+    arm(const Offset(-78, 62), const Offset(-98, 166), const Offset(-18, 212), k.scarf == null ? _light(k.top, .05) : k.top);
+  }
   if (k.scarf case final s?) {
     c.drawPath(Path()..moveTo(-52, 14)..cubicTo(-88, 14, -110, 40, -106, 84)..cubicTo(-88, 100, -70, 96, -54, 80)..close(), _fill(s));
   }

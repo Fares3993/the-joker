@@ -81,8 +81,8 @@ int lectureCount(Map course, int id) =>
     (course['items'] as List).where((l) => l['id'] == id).firstOrNull?['lectures'] as int? ?? 0;
 
 /// Adds or changes ([scene]), or removes (null), one scene in what `lecture` returned.
-void mergeScene(Map lecture, String id, Map? scene) {
-  final all = lecture['scenes'] ??= <String, dynamic>{};
+void mergeScene(Map lecture, String id, Map? scene, [String? kind]) {
+  final all = lecture[kind ?? 'scenes'] ??= <String, dynamic>{};
   scene == null ? all.remove(id) : all[id] = scene;
 }
 

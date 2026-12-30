@@ -11,7 +11,7 @@ void main() {
   test('every address has the right file', () async {
     HttpOverrides.global = null;
     await Future.wait([
-      for (final (urls, sum) in speechFiles.values)
+      for (final (urls, sum) in [...speechFiles.values, ...songFiles.values])
         for (final url in urls)
           HttpClient().getUrl(Uri.parse(url)).then((r) => r.close()).then((r) async => expect('${await sha256.bind(r).first}', sum, reason: url)),
     ]);
@@ -22,10 +22,10 @@ void main() {
     HttpOverrides.global = null;
     final dir = Directory.systemTemp.createTempSync();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
-    expect(await canListen(), false);
+    expect(await toDownload(song: true), 200);
     var last = 0.0;
-    await prepareToListen((p) => last = p);
-    expect((await canListen(), last), (true, 1.0));
+    await prepareToListen((p) => last = p, song: true);
+    expect((await toDownload(song: true), last), (0, 1.0));
     dir.deleteSync(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

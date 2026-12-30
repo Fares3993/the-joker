@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'script.dart';
+import 'song.dart';
 
 /// Turns speech into words with times, on this phone. Only admins need it, so the parts it
 /// works with are downloaded the first time and are not in the app.
@@ -35,19 +36,34 @@ const speechFiles = {
 };
 const _total = 131652171 + 9953 + 29281678;
 
+/// To take the singing out of a song.
+const songFiles = {
+  'vocals.onnx': (
+    ['https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/93ba771920ade509f8cbd6825b1a90856c797e08/vocals.fp16.onnx'],
+    '24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668',
+  ),
+  'music.onnx': (
+    ['https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/93ba771920ade509f8cbd6825b1a90856c797e08/accompaniment.fp16.onnx'],
+    'd14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0',
+  ),
+};
+const _songTotal = 19681017 + 19681024;
+
 Future<Directory> _folder() async => Directory('${(await getApplicationSupportDirectory()).path}/speech').create();
 
-Future<bool> canListen() async {
+/// Megabytes still to download. 0: ready.
+Future<int> toDownload({bool song = false}) async {
   final dir = await _folder();
-  return speechFiles.keys.every((f) => File('${dir.path}/$f').existsSync());
+  bool all(Map<String, Object> files) => files.keys.every((f) => File('${dir.path}/$f').existsSync());
+  return (all(speechFiles) ? 0 : 160) + (!song || all(songFiles) ? 0 : 40);
 }
 
 /// Downloads what is missing. Goes on from where it stopped after a cut.
-Future<void> prepareToListen(void Function(double part) progress) async {
+Future<void> prepareToListen(void Function(double part) progress, {bool song = false}) async {
   final dir = await _folder(), client = http.Client();
   var before = 0;
   try {
-    for (final MapEntry(key: name, value: (urls, sum)) in speechFiles.entries) {
+    for (final MapEntry(key: name, value: (urls, sum)) in {...speechFiles, if (song) ...songFiles}.entries) {
       final done = File('${dir.path}/$name'), part = File('${dir.path}/$name.part');
       for (var tries = 0; !done.existsSync(); tries++) {
         try {
@@ -60,7 +76,7 @@ Future<void> prepareToListen(void Function(double part) progress) async {
               await for (final bytes in r.stream.timeout(const Duration(seconds: 30))) {
                 sink.add(bytes);
                 have += bytes.length;
-                progress(min(1, (before + have) / _total));
+                progress(min(1, (before + have) / (_total + (song ? _songTotal : 0))));
               }
             } finally {
               await sink.close();
@@ -92,6 +108,22 @@ Future<List<Line>> listenTo(String pcm, int rate) async {
   final dir = (await _folder()).path;
   return Isolate.run(() => understand(dir, File(pcm).readAsBytesSync().buffer.asInt16List(), rate));
 }
+
+/// Takes the song in [pcm] apart, in the background. See [takeApart].
+Future<void> separate(String pcm, int rate, {required String voice, required String music, required void Function(double) progress}) async {
+  final dir = (await _folder()).path, port = ReceivePort(), out = port.sendPort;
+  final heard = port.listen((p) => progress(p as double));
+  try {
+    await _apart(dir, pcm, rate, voice, music, out);
+  } finally {
+    await heard.cancel();
+    port.close();
+  }
+}
+
+// Alone, so nothing but these goes to the other isolate.
+Future<void> _apart(String dir, String pcm, int rate, String voice, String music, SendPort out) =>
+    Isolate.run(() => takeApart(dir, pcm, rate, voice: voice, music: music, progress: out.send));
 
 List<Line> understand(String dir, Int16List pcm, int rate, {String? library}) {
   sherpa.initBindings(library);

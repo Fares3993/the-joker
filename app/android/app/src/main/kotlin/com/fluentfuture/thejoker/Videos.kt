@@ -4,9 +4,11 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.Effect
@@ -172,6 +174,66 @@ object Videos {
             bytes[f * 2 + 1] = (v shr 8).toByte()
         }
         out.write(bytes)
+    }
+
+    /** Makes an AAC file from 16 bit sound with one channel. */
+    fun writeSound(activity: Activity, from: String, rate: Int, to: String, result: MethodChannel.Result) =
+        inBackground(activity, result) { encode(from, rate, to) }
+
+    private fun encode(from: String, rate: Int, to: String) {
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 80_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val file = MediaMuxer(to, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            val info = MediaCodec.BufferInfo()
+            var track = -1
+            var fed = false
+            var sent = 0L
+            File(from).inputStream().buffered(1 shl 16).use { source ->
+                while (true) {
+                    if (!fed) {
+                        val i = codec.dequeueInputBuffer(10_000)
+                        if (i >= 0) {
+                            val b = codec.getInputBuffer(i)!!
+                            val bytes = ByteArray(minOf(b.remaining(), 8192))
+                            // A short read must not split a sample in two.
+                            var n = 0
+                            while (n < bytes.size) {
+                                val got = source.read(bytes, n, bytes.size - n)
+                                if (got < 0) break
+                                n += got
+                            }
+                            val at = sent * 1_000_000 / rate / 2
+                            b.put(bytes, 0, n)
+                            sent += n
+                            fed = n == 0
+                            codec.queueInputBuffer(i, 0, n, at, if (fed) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                        }
+                    }
+                    val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track = file.addTrack(codec.outputFormat)
+                        file.start()
+                    } else if (o >= 0) {
+                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            file.writeSampleData(track, codec.getOutputBuffer(o)!!, info)
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    }
+                }
+            }
+            file.stop()
+        } finally {
+            codec.release()
+            file.release()
+        }
     }
 
     /** Length, and a small picture from the video (JPEG). */

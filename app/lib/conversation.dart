@@ -12,23 +12,26 @@ import 'course.dart';
 import 'listen.dart';
 import 'scene.dart';
 import 'script.dart';
+import 'song.dart';
 import 'theme.dart';
 
 /// A video made ready on this phone, before it is saved for students.
-typedef Prepared = ({String path, int size, Uint8List? picture, List<Line> lines});
+/// [music]: a song without its singing.
+typedef Prepared = ({String path, int size, Uint8List? picture, List<Line> lines, String? music});
 
 /// Picks a video and gets it ready. Null: the person changed their mind.
-Future<Prepared?> Function(BuildContext context) addVideo = _addVideo;
+Future<Prepared?> Function(BuildContext context, bool song) addVideo = _addVideo;
 
-Future<Prepared?> _addVideo(BuildContext context) async {
+Future<Prepared?> _addVideo(BuildContext context, bool song) async {
   final picked = await ImagePicker().pickVideo(source: ImageSource.gallery);
   if (picked == null || !context.mounted) return null;
-  if (!await canListen()) {
+  final need = await toDownload(song: song);
+  if (need > 0) {
     if (!context.mounted) return null;
-    if (!await confirm(context, 'One download first', 'To write the words, this phone needs a 160 MB download. It happens once, Wi-Fi is better.', 'Download')) return null;
+    if (!await confirm(context, 'One download first', 'To write the words${song ? ' and make the music without singing' : ''}, this phone needs a $need MB download. It happens once, Wi-Fi is better.', 'Download')) return null;
   }
   if (!context.mounted) return null;
-  return Navigator.push(context, MaterialPageRoute<Prepared>(builder: (_) => PrepareScreen(picked.path)));
+  return Navigator.push(context, MaterialPageRoute<Prepared>(builder: (_) => PrepareScreen(picked.path, song: song)));
 }
 
 /// 1 MB is the most one document holds.
@@ -36,7 +39,8 @@ const _partSize = 900 * 1024;
 const _most = Duration(minutes: 5);
 
 class PrepareScreen extends StatefulWidget {
-  const PrepareScreen(this.path, {super.key});
+  const PrepareScreen(this.path, {super.key, this.song = false});
+  final bool song;
   final String path;
   @override
   State<PrepareScreen> createState() => _PrepareScreenState();
@@ -63,9 +67,9 @@ class _PrepareScreenState extends State<PrepareScreen> {
       final tmp = await Directory('${(await getTemporaryDirectory()).path}/scene').create();
       final about = await Device.poster(widget.path);
       if (about.length > _most.inMilliseconds) throw const _Problem('Choose a video of up to 5 minutes.');
-      if (!await canListen()) {
+      if (await toDownload(song: widget.song) > 0) {
         _show('Downloading, only this once', 0);
-        await prepareToListen((p) => _show('Downloading, only this once', p));
+        await prepareToListen((p) => _show('Downloading, only this once', p), song: widget.song);
       }
       _show('Making a small copy');
       var path = '${tmp.path}/small.mp4';
@@ -77,11 +81,23 @@ class _PrepareScreenState extends State<PrepareScreen> {
       }
       final size = await File(path).length();
       if (size > 25 * 1024 * 1024) throw const _Problem('This phone cannot make the video small enough. Try a shorter one.');
-      _show('Writing the words');
-      final pcm = File('${tmp.path}/sound.pcm'), rate = await Device.readSound(path, pcm.path);
-      final lines = rate == null ? <Line>[] : await listenTo(pcm.path, rate);
-      if (await pcm.exists()) await pcm.delete();
-      if (mounted) Navigator.pop(context, (path: path, size: size, picture: about.picture, lines: lines));
+      _show(widget.song ? 'Taking the singing out of the music' : 'Writing the words');
+      final pcm = File('${tmp.path}/sound.pcm'), voice = File('${tmp.path}/voice.pcm'), rest = File('${tmp.path}/music.pcm');
+      final rate = await Device.readSound(path, pcm.path);
+      var lines = <Line>[];
+      String? music;
+      if (rate != null && widget.song) {
+        await separate(pcm.path, rate, voice: voice.path, music: rest.path, progress: (p) => _show('Taking the singing out of the music', p));
+        _show('Writing the words');
+        lines = await listenTo(voice.path, songRate);
+        await Device.writeSound(rest.path, songRate, music = '${tmp.path}/music.m4a');
+      } else if (rate != null) {
+        lines = await listenTo(pcm.path, rate);
+      }
+      for (final f in [pcm, voice, rest]) {
+        if (await f.exists()) await f.delete();
+      }
+      if (mounted) Navigator.pop(context, (path: path, size: size, picture: about.picture, lines: lines, music: music));
     } on _Problem catch (e) {
       if (mounted) setState(() => _error = e.text);
     } catch (e) {
@@ -110,9 +126,10 @@ class _Problem implements Exception {
   final String text;
 }
 
-/// The conversation part of one lecture: its scenes. Admins ([edit]) add and remove them here.
+/// The conversation part of one lecture: its scenes. With [song], the performance part: its songs. Admins ([edit]) add and remove them here.
 class ConversationScreen extends StatefulWidget {
-  const ConversationScreen(this.api, this.level, this.lecture, {super.key, this.edit = false});
+  const ConversationScreen(this.api, this.level, this.lecture, {super.key, this.edit = false, this.song = false});
+  final bool song;
   final Backend api;
   final Level level;
   final int lecture;
@@ -128,7 +145,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   bool _busy = false;
 
   Backend get api => widget.api;
-  Map<String, dynamic> get _where => {'p_level': widget.level.id, 'p_lecture': widget.lecture};
+  Map<String, dynamic> get _where => {'p_level': widget.level.id, 'p_lecture': widget.lecture, 'p_kind': ?_kind};
+  String? get _kind => widget.song ? 'songs' : null;
 
   @override
   void initState() {
@@ -138,7 +156,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   Future<void> _load() async {
     try {
-      final all = (await api.call('lecture', _where))['scenes'] as Map? ?? {};
+      final all = (await api.call('lecture', {'p_level': widget.level.id, 'p_lecture': widget.lecture}))[_kind ?? 'scenes'] as Map? ?? {};
       final list = [for (final e in all.entries) ('${e.key}', e.value as Map)]..sort((a, b) => a.$1.compareTo(b.$1));
       if (mounted) setState(() { _scenes = list; _error = null; });
     } catch (e) {
@@ -162,24 +180,29 @@ class _ConversationScreenState extends State<ConversationScreen> {
   static Map<String, dynamic> _words(Draft d) => {'title': d.title, 'names': d.names, 'cartoon': d.cartoon, 'lines': [for (final l in d.lines) l.toMap()]};
 
   Future<void> _add() => _do(() async {
-    final made = await addVideo(context);
+    final made = await addVideo(context, widget.song);
     if (made == null || !mounted) return;
     final id = '${DateTime.now().millisecondsSinceEpoch}', parts = (made.size / _partSize).ceil();
+    final musicSize = made.music == null ? 0 : await File(made.music!).length(), musicParts = (musicSize / _partSize).ceil();
+    if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => SceneEditor(
-      made.path, (title: '', names: ['', ''], lines: made.lines, cartoon: null),
+      made.path, (title: '', names: ['', ''], lines: made.lines, cartoon: widget.song ? const [1, 4] : null),
+      song: widget.song,
       save: (d, progress) async {
-        final file = await File(made.path).open();
-        try {
-          for (var i = 0; i < parts; i++) {
-            await file.setPosition(i * _partSize);
-            await api.call('admin_add_media', {'p_level': widget.level.id, 'p_id': id, 'p_part': i, 'p_bytes': await file.read(_partSize)});
-            progress((i + 1) / (parts + 1));
+        var sent = 0;
+        for (final path in [made.path, ?made.music]) {
+          final file = await File(path).open();
+          try {
+            for (var bytes = await file.read(_partSize); bytes.isNotEmpty; bytes = await file.read(_partSize)) {
+              await api.call('admin_add_media', {'p_level': widget.level.id, 'p_id': id, 'p_part': sent++, 'p_bytes': bytes});
+              progress(sent / (parts + musicParts + 1));
+            }
+          } finally {
+            await file.close();
           }
-        } finally {
-          await file.close();
         }
         await api.call('admin_save_scene', {..._where, 'p_id': id, 'p_scene': {
-          ..._words(d), 'parts': parts, 'size': made.size, if (made.picture != null) 'picture': base64Encode(made.picture!),
+          ..._words(d), 'parts': parts, 'size': made.size, if (made.music != null) 'music': {'parts': musicParts, 'size': musicSize}, if (made.picture != null) 'picture': base64Encode(made.picture!),
         }});
       },
     )));
@@ -190,13 +213,14 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute<bool>(builder: (_) => SceneEditor(
       path, (title: '${s['title']}', names: [for (final n in s['names'] as List) '$n'], lines: [for (final l in s['lines'] as List) Line.fromMap(l as Map)], cartoon: cartoonOf(s)),
+      song: widget.song,
       save: (d, _) async => api.call('admin_save_scene', {..._where, 'p_id': id, 'p_scene': {...Map<String, dynamic>.from(s), ..._words(d)}}),
     )));
   });
 
   Future<void> _remove(String id, Map s) async {
     if (!await confirm(context, 'Remove ${s['title']}?', 'It is deleted for everyone and stops taking space. This cannot be undone.', 'Remove')) return;
-    await _do(() async => api.call('admin_delete_scene', {..._where, 'p_id': id, 'p_parts': s['parts']}));
+    await _do(() async => api.call('admin_delete_scene', {..._where, 'p_id': id, 'p_parts': (s['parts'] as int) + ((s['music']?['parts'] ?? 0) as int)}));
   }
 
   @override
@@ -206,7 +230,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24), children: [
-          StageTop('Conversation', above: 'Level ${widget.level.number}: ${widget.level.name}, lecture ${widget.lecture}', back: true),
+          StageTop(widget.song ? 'Performance' : 'Conversation', above: 'Level ${widget.level.number}: ${widget.level.name}, lecture ${widget.lecture}', back: true),
           const SizedBox(height: 14),
           if (_error != null) Padding(
             padding: const EdgeInsets.all(20),
@@ -214,13 +238,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
           ) else if (all == null) const Center(child: CircularProgressIndicator())
           else if (all.isEmpty) Padding(
             padding: const EdgeInsets.fromLTRB(36, 40, 36, 24),
-            child: Text(widget.edit ? 'No videos yet. Add one from this phone, and the app writes its words.' : 'No videos here yet.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.55, color: soft)),
+            child: Text(widget.edit && widget.song ? 'No songs yet. Add a video of one from this phone. The app writes its words, and makes its music without the singing.' : widget.song ? 'No songs here yet.' : widget.edit ? 'No videos yet. Add one from this phone, and the app writes its words.' : 'No videos here yet.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.55, color: soft)),
           ) else for (final (id, s) in all) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: _card(id, s)),
         ]),
       ),
       bottomNavigationBar: !widget.edit || all == null ? null : SafeArea(
         minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-        child: FilledButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add, color: ink), label: const Text('Add video')),
+        child: FilledButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add, color: ink), label: Text(widget.song ? 'Add song' : 'Add video')),
       ),
     );
   }
@@ -229,13 +253,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
     color: card, clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF9C7440))),
     child: InkWell(
-      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SceneScreen(api, widget.level.id, id, s))),
+      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SceneScreen(api, widget.level.id, id, s, song: widget.song))),
       child: Column(children: [
         AspectRatio(
           aspectRatio: 16 / 9,
           child: Stack(fit: StackFit.expand, children: [
             const ColoredBox(color: Color(0xFF3D1220)),
-            if (cartoonOf(s) case final people?) FittedBox(fit: BoxFit.cover, child: SizedBox(width: 480, height: 300, child: TickerMode(enabled: false, child: Cartoon(people: people, lines: () => const [], now: () => null))))
+            if (cartoonOf(s) case final people?) FittedBox(fit: BoxFit.cover, child: SizedBox(width: 480, height: 300, child: TickerMode(enabled: false, child: Cartoon(song: widget.song, people: people, lines: () => const [], now: () => null))))
             else if (s['picture'] != null) Image.memory(base64Decode(s['picture']), fit: BoxFit.cover, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox()),
             const Center(child: CircleAvatar(radius: 30, backgroundColor: gold, child: Icon(Icons.play_arrow_rounded, color: ink, size: 40))),
           ]),

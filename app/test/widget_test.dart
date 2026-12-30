@@ -20,6 +20,7 @@ import 'package:the_joker/offline.dart';
 import 'package:the_joker/cartoon.dart';
 import 'package:the_joker/conversation.dart';
 import 'package:the_joker/paper.dart';
+import 'package:the_joker/places.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/sheet.dart';
@@ -125,11 +126,23 @@ class FakeVideo extends VideoPlayerPlatform {
   @override
   Future<void> init() async {}
   @override
-  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+  Future<void> setMixWithOthers(bool mix) async {}
   @override
-  Stream<VideoEvent> videoEventsFor(int playerId) => (_events..add(VideoEvent(eventType: VideoEventType.initialized, duration: const Duration(seconds: 5), size: const Size(640, 480)))).stream;
+  Future<int?> createWithOptions(VideoCreationOptions options) async => '${options.dataSource.uri}'.endsWith('m4a') ? 2 : _id = _next++;
+  static int _next = 10;
+  int _id = 0;
+
+  /// The second player: the music of a song.
+  double music = 1;
+  bool musicPlays = false;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => playerId == 2 ? Stream.value(VideoEvent(eventType: VideoEventType.initialized, duration: const Duration(seconds: 5), size: Size.zero)) : (_events..add(VideoEvent(eventType: VideoEventType.initialized, duration: const Duration(seconds: 5), size: const Size(640, 480)))).stream;
   @override
   Future<void> play(int playerId) async {
+    if (playerId == 2) {
+      musicPlays = true;
+      return;
+    }
     if (playing) return;
     playing = true;
     _timer = Timer.periodic(const Duration(milliseconds: 10), (_) {
@@ -144,14 +157,21 @@ class FakeVideo extends VideoPlayerPlatform {
 
   @override
   Future<void> pause(int playerId) async {
+    if (playerId == 2) {
+      musicPlays = false;
+      return;
+    }
     playing = false;
     _timer?.cancel();
   }
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async => at = position.inMilliseconds;
+  Future<void> seekTo(int playerId, Duration position) async {
+    if (playerId != 2) at = position.inMilliseconds;
+  }
+
   @override
-  Future<void> setVolume(int playerId, double v) async => volume = v;
+  Future<void> setVolume(int playerId, double v) async => playerId == 2 ? music = v : volume = v;
   @override
   Future<Duration> getPosition(int playerId) async => Duration(milliseconds: at);
   @override
@@ -159,7 +179,9 @@ class FakeVideo extends VideoPlayerPlatform {
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
   @override
-  Future<void> dispose(int playerId) async => pause(1);
+  Future<void> dispose(int playerId) async {
+    if (playerId == 2 || playerId == _id) await pause(playerId);
+  }
   @override
   Widget buildViewWithOptions(VideoViewOptions options) => const ColoredBox(color: Color(0xFF274060));
 }
@@ -680,7 +702,7 @@ void main() {
     final video = FakeVideo();
     VideoPlayerPlatform.instance = video;
     final file = File('${Directory.systemTemp.createTempSync().path}/v.mp4')..writeAsBytesSync(List.filled(1000 * 1024, 7));
-    addVideo = (_) async => (path: file.path, size: 1000 * 1024, picture: null, lines: _said);
+    addVideo = (_, _) async => (path: file.path, size: 1000 * 1024, picture: null, lines: _said, music: null);
     await t.tap(find.text('Add video'));
     await settle(t);
     expect(find.text('Edit conversation'), findsOneWidget);
@@ -1344,6 +1366,146 @@ void main() {
     expect(quietCuts(Float32List(16000 * 10)), [0, 160000]);
     final cuts = quietCuts(Float32List(16000 * 100));
     expect([for (var i = 1; i < cuts.length; i++) cuts[i] - cuts[i - 1]].every((n) => n > 0 && n <= 30 * 16000), true);
+  });
+
+  test('the places of a song come from its words', () {
+    Line l(String s, [int? place]) => Line(0, [for (final w in s.split(' ')) Word(w, 0, 1)], place);
+    expect(placesOf([l('La la la'), l("Walkin' in the rain,"), l('I remember you'), l('Under the stars tonight'), l('Fly me away'), l('and again', Place.sea.index)]),
+        [Place.stage, Place.rain, Place.rain, Place.night, Place.sky, Place.sea]);
+    expect([thingIn(l('I LOVE you')), thingIn(l('We danced')), thingIn(l('nothing here'))], [Thing.heart, Thing.note, null]);
+    expect(Line.fromMap(l('a', 3).toMap()).place, 3);
+    expect(l('a').toMap().containsKey('place'), false);
+  });
+
+  test('pasted lyrics keep the times of what was heard', () {
+    final heard = [Line(0, const [Word('It', 0, 100), Word('always', 100, 300), Word('seems', 300, 500), Word('like', 500, 700), Word('pie', 700, 900)]), Line(1, const [Word('stands', 1500, 1800), Word('still', 1800, 2100)])];
+    final right = fit(heard, 'It always seems like time\n\n stands  still \nwhen');
+    expect([for (final l in right) (l.who, l.text)], [(0, 'It always seems like time'), (1, 'stands still'), (0, 'when')]);
+    expect((right[0].words[2].start, right[1].start, right[1].end), (300, 1500, 2100));
+    expect(fit(heard, '  \n'), heard);
+  });
+
+  testWidgets('two students sing a song together', (t) async {
+    final b = FakeBackend()..role = 'admin';
+    b.course = withLectures(defaultCourse(), 1, 1);
+    await start(t, b);
+    await t.tap(find.text('Levels').last);
+    await settle(t);
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    await shot(t, '27-lecture');
+    await t.tap(find.text('Performance'));
+    await settle(t);
+    expect(find.textContaining('No songs yet'), findsOneWidget);
+    var video = FakeVideo();
+    VideoPlayerPlatform.instance = video;
+    final dir = Directory.systemTemp.createTempSync().path;
+    final file = File('$dir/v.mp4')..writeAsBytesSync(List.filled(1000 * 1024, 7)), music = File('$dir/m.m4a')..writeAsBytesSync(List.filled(950 * 1024, 8));
+    Line line(int who, String s, int from, int to) {
+      final w = s.split(' '), each = (to - from) ~/ w.length;
+      return Line(who, [for (final (i, x) in w.indexed) Word(x, from + i * each, from + (i + 1) * each)]);
+    }
+
+    addVideo = (_, song) async => (path: file.path, size: 1000 * 1024, picture: null, music: song ? music.path : null, lines: [
+      line(0, 'I walk alone in the rein', 200, 1100), line(1, 'And you walk by my side', 1300, 2200), line(0, 'Under the stars tonight', 2500, 3400), line(1, 'We sing our song of love', 3700, 4600),
+    ]);
+    await t.tap(find.text('Add song'));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await settle(t);
+    expect(find.text('Edit song'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Title'), 'By my side');
+    await t.enterText(find.widgetWithText(TextField, 'First singer'), 'Omar');
+    await t.enterText(find.widgetWithText(TextField, 'Second singer'), 'Sara');
+    await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 2 && w.flip));
+    await settle(t);
+    await shot(t, '44-song-people');
+    await t.tap(find.text('Words'));
+    await settle(t);
+    await t.tap(find.text('Paste the right lyrics'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'I walk alone in the rain\nAnd you walk by my side\nUnder the stars tonight\nWe sing our song of love');
+    await settle(t);
+    await shot(t, '45-lyrics');
+    await t.tap(find.text('Use these words'));
+    await settle(t);
+    expect(find.widgetWithText(TextField, 'I walk alone in the rain'), findsOneWidget);
+    expect(find.descendant(of: find.byTooltip('Place of line 1'), matching: find.text('Rain')), findsOneWidget);
+    await t.tap(find.byTooltip('Place of line 2'));
+    await settle(t);
+    await t.tap(find.text('Garden').last);
+    await settle(t);
+    await shot(t, '46-song-words');
+    await t.tap(find.text('Save for students'));
+    for (var i = 0; i < 30; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump();
+    }
+    await settle(t);
+    final song = b.lectures['1 1']!['songs'].values.single as Map;
+    expect([song['title'], song['parts'], song['music'], song['cartoon']], ['By my side', 2, {'parts': 2, 'size': 950 * 1024}, [1, 2]]);
+    expect(song['lines'][1]['place'], Place.garden.index);
+    expect(b.media.values.map((v) => (v.length, v[0])), [(900 * 1024, 7), (100 * 1024, 7), (900 * 1024, 8), (50 * 1024, 8)]);
+    expect(b.lectures['1 1']!['scenes'], null);
+
+    sceneFile = (_, _, _, _, _) async => '/video.mp4';
+    musicFile = (_, _, _, _) async => '/music.m4a';
+    List<int>? kept;
+    loadParts = (_) async => kept;
+    saveParts = (_, who) async => kept = who;
+    VideoPlayerPlatform.instance = video = FakeVideo();
+    await t.tap(find.text('By my side'));
+    await settle(t);
+    Future<void> until(int ms) async {
+      for (var i = 0; i < 400 && video.at < ms; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      await t.pump(const Duration(milliseconds: 20));
+    }
+
+    // The second line is sung together.
+    await t.tap(find.byTooltip('Change who sings line 2'));
+    await settle(t);
+    expect(kept, [0, 2, 0, 1]);
+    await t.tap(find.text('Be Omar'));
+    await t.pump(const Duration(milliseconds: 20));
+    await until(700);
+    expect((video.volume, video.music, video.musicPlays), (0, 1, true), reason: 'his line: only the music');
+    await shot(t, '47-song-rain');
+    await until(1700);
+    expect(video.volume, 0);
+    expect(find.text('Together: your turn'), findsOneWidget);
+    await until(3000);
+    await shot(t, '48-song-night');
+    await until(4000);
+    expect((video.volume, video.music), (1, 0), reason: 'her line: the singer is heard');
+    await until(4980);
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect((video.playing, video.musicPlays), (false, false));
+    await t.tap(find.text('Together').last);
+    await t.pump(const Duration(milliseconds: 20));
+    video.quiet.clear();
+    await until(4300);
+    expect(video.quiet.length, greaterThan(400), reason: 'all of it is theirs');
+    await shot(t, '49-song-together');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    // Opened again, it remembers who sings what.
+    VideoPlayerPlatform.instance = video = FakeVideo();
+    await t.tap(find.text('By my side'));
+    await settle(t);
+    expect(find.descendant(of: find.byTooltip('Change who sings line 2'), matching: find.text('Together')), findsOneWidget);
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.byTooltip('Remove By my side'));
+    await settle(t);
+    await t.tap(find.text('Remove'));
+    await settle(t);
+    expect(b.lectures['1 1']!['songs'], isEmpty);
+    await end(t);
   });
 
   test('videos changed without internet are kept and sent later', () async {

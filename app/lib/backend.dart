@@ -75,6 +75,9 @@ class Device {
   static Future<int?> readSound(String from, String to) => _channel.invokeMethod<int>('readSound', {'from': from, 'to': to});
 
   /// The length of a video in milliseconds, and a small picture from it.
+  /// Makes a sound file (AAC) from [from], 16 bit sound with one channel.
+  static Future<void> writeSound(String from, int rate, String to) => _channel.invokeMethod<void>('writeSound', {'from': from, 'rate': rate, 'to': to});
+
   static Future<({int length, Uint8List? picture})> poster(String path) async {
     final m = (await _channel.invokeMapMethod<String, dynamic>('poster', path))!;
     return (length: m['length'] as int, picture: m['picture'] as Uint8List?);
