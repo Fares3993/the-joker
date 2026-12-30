@@ -10,6 +10,7 @@ enum Skill {
   conversation('Conversation', 'Take a part and talk', [Color(0xFF123F55), Color(0xFF2F8C93)]),
   performance('Performance', 'Choose your lines and sing', [Color(0xFF3A0F4A), Color(0xFFA62A63)]),
   joker('The Joker', 'Tap a card and hear it', [Color(0xFF5A1010), Color(0xFFC9632B)]),
+  rush('Joker Rush', 'Say the meaning in 3 seconds', [Color(0xFF14235A), Color(0xFF3F6FC4)]),
   puzzle('Puzzle', 'Collect the hidden words', [Color(0xFF1D3B2A), Color(0xFF5E9A56)]);
 
   const Skill(this.label, this.about, this.colors);
@@ -85,9 +86,43 @@ class SkillPainter extends CustomPainter {
         _performance(canvas);
       case Skill.joker:
         _joker(canvas);
+      case Skill.rush:
+        _rush(canvas);
       case Skill.puzzle:
         _puzzle(canvas);
     }
+  }
+
+  /// A stopwatch in a hurry, wearing the hat.
+  void _rush(Canvas c) {
+    c
+      ..translate(166, 156)
+      ..scale(.84)
+      ..translate(-166, -146);
+    const o = Offset(166, 96);
+    c.drawCircle(o, 74, _fill(const Color(0x33FFE9B8)));
+    for (final (y, long) in [(70.0, 26.0), (92.0, 40.0), (114.0, 30.0)]) {
+      c.drawLine(Offset(112 - long, y), Offset(112, y), Paint()..color = cream.withValues(alpha: .75)..strokeWidth = 5..strokeCap = StrokeCap.round);
+    }
+    c
+      ..drawCircle(o + const Offset(0, 4), 46, _fill(const Color(0x55000000)))
+      ..drawCircle(o, 46, _fill(gold))
+      ..drawCircle(o, 38, _fill(cream))
+      // The three seconds that are left.
+      ..drawArc(Rect.fromCircle(center: o, radius: 32), -pi / 2, pi * 1.35, true, _fill(const Color(0x40D9354B)));
+    for (var i = 0; i < 12; i++) {
+      final d = Offset(cos(i * pi / 6), sin(i * pi / 6));
+      c.drawLine(o + d * 31, o + d * 35, Paint()..color = wine..strokeWidth = 2.4..strokeCap = StrokeCap.round);
+    }
+    final three = TextPainter(text: const TextSpan(text: '3', style: TextStyle(fontFamily: serif, fontSize: 40, height: 1, fontWeight: FontWeight.w700, color: wine)), textDirection: TextDirection.ltr)..layout();
+    three.paint(c, o - Offset(three.width / 2, three.height / 2));
+    three.dispose();
+    c
+      ..save()
+      ..translate(132, 6)
+      ..scale(.34);
+    const HatPainter().paint(c, const Size(200, 150));
+    c.restore();
   }
 
   void _puzzle(Canvas c) {

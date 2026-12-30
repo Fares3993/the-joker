@@ -8,6 +8,7 @@ import 'course.dart';
 import 'conversation.dart';
 import 'joker.dart';
 import 'puzzle.dart';
+import 'rush.dart';
 import 'sheet.dart';
 import 'skills.dart';
 import 'theme.dart';
@@ -541,6 +542,7 @@ class LessonScreen extends StatelessWidget {
     Skill.conversation => ConversationScreen(api, level, lecture, edit: edit),
     Skill.performance => ConversationScreen(api, level, lecture, edit: edit, song: true),
     Skill.joker => JokerScreen(api, level, lecture, edit: edit),
+    Skill.rush => LectureRush(api, level, lecture, edit: edit),
     Skill.puzzle => LecturePuzzle(api, level, lecture, edit: edit),
   };
 
@@ -548,7 +550,7 @@ class LessonScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context), edge = MediaQuery.paddingOf(context);
     // The cards share what the curtain leaves of the screen.
-    final height = ((screen.height - edge.vertical - 250) / Skill.values.length - 14).clamp(116.0, 190.0);
+    final height = ((screen.height - edge.vertical - 250) / Skill.values.length - 14).clamp(100.0, 190.0);
     return Scaffold(
       body: ListView(
         padding: EdgeInsets.only(bottom: edge.bottom + 12),

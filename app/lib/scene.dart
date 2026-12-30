@@ -81,7 +81,7 @@ class ScenePlayer extends ChangeNotifier {
 
   bool playing = false;
   int _seen = -1, _clipEnd = -1, _done = -1;
-  bool _busy = false, _closed = false;
+  bool _busy = false, _closed = false, _goOn = false;
 
   int get length => video.value.duration.inMilliseconds;
   bool get clip => _clipEnd >= 0;
@@ -121,7 +121,11 @@ class ScenePlayer extends ChangeNotifier {
     }
     final at = position, i = _line(at), lines = _lines();
     if (clip) {
-      if (at >= _clipEnd) pause();
+      if (at >= _clipEnd && !_goOn) {
+        pause();
+      } else if (at >= _clipEnd) {
+        _clipEnd = -1; // and the rest is heard as always
+      }
     } else if (me != null) {
       final l = i < 0 ? null : lines[i], mine = l != null && _mine(l) && i > _done;
       if (mine && at >= l.end) _done = i;
@@ -190,8 +194,9 @@ class ScenePlayer extends ChangeNotifier {
     return _start(0);
   }
 
-  /// Only from [from] to [to], always with sound.
-  Future<void> say(int from, int to) {
+  /// From [from] to [to], always with sound. After that it goes on when it was already playing, or with [goOn].
+  Future<void> say(int from, int to, {bool goOn = false}) {
+    _goOn = goOn || playing && (!clip || _goOn);
     _clipEnd = min(length, to + 60);
     return _start(from - 30);
   }
@@ -508,7 +513,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
                 if (lines.isNotEmpty && widget.song) _chosen()
                 else if (lines.isNotEmpty) const Padding(
                   padding: EdgeInsets.only(bottom: 12),
-                  child: Text('Tap a word to hear it again.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
+                  child: Text('Tap a word to go on from there.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
                 ),
                 for (final (i, l) in lines.indexed) _line(p, i, l),
               ])),
@@ -551,7 +556,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
                 button: true,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => p.say(w.start, w.end),
+                  onTap: () => p.say(w.start, w.end, goOn: true),
                   child: () {
                     final on = live && at >= w.start - 40 && (k + 1 == l.words.length ? at < w.end + 150 : at < l.words[k + 1].start - 40);
                     final said = live && !on && at >= w.start;

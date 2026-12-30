@@ -23,7 +23,7 @@
 `app/lib/paper.dart` draws the teacher's paper (`record.jpg`, 1024x1536) with the grades written on it. Holes are
 `sheets/{uid}_{level}.lectures.{n}.holes.{id} = {points, at: [x, y, ...]}` in paper pixels; points come off the lecture total.
 Pictures: `assets/images/holes/{kind}_{size}.webp`, kind 1-5 picked from the place, so it is the same on every phone.
-At most 50 points (`mostHoles`) can go from one lecture; a hole of 0 points takes nothing off and is always possible. Only admins make or remove holes (hidden for students, and refused by the rules).
+At most 50 points (`mostHoles`) can go from one lecture; holes of 0 points are no longer made (the owner removed them), but old papers may have one. Only admins make or remove holes (hidden for students, and refused by the rules).
 
 ## Downloading an update
 `UpdateDownload.instance` (`app/lib/update.dart`) belongs to the app, not to a screen: closing the sheet does not stop it.
@@ -70,6 +70,7 @@ or draw a card by hand. Sound files are chosen with `Sounds.kt`.
 `looks` in `lib/cartoon.dart`; scenes keep positions in that list, so only add at the end. `flutter test tool/people_sheet.dart` draws all of them in `build/people.png`.
 
 ## Lines under a video
+A tapped word plays and the video goes on from there (`say(goOn: true)`); the loudspeaker of a line, with the video stopped, says only that line.
 `WholeList` (`lib/whole.dart`): the owner does not want lines cut by the video. A line that no longer fits shrinks away, and the list always stops with a whole line on top.
 
 ## Puzzle
@@ -81,10 +82,15 @@ Found words stay on the phone (`saveParts`).
 One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib/dedication.dart`.
 
 ## Opening
-`lib/opening.dart`: the curtain over the app when it starts; it opens once `stageReady` is set by `Gate`, after 3 seconds at the latest. Tests of other things turn it off (`showOpening`).
+`lib/opening.dart`: when the app starts a curtain opens on the dedication, which stays 4 seconds and until `Gate` sets `stageReady` (9 seconds at the latest), then fades into the first page. A tap goes on. Tests of other things turn it off (`showOpening`).
 
 ## Certificate
 `lib/certificate.dart`: `CertificateScreen`, from the congratulations of a finished level. The stage design was chosen by the owner out of five. Saved to photos or sent through `Device.certificate` (students cannot take screenshots). Its date is the first day this phone congratulated them.
 
 ## Song names
 Students write the two singers' names in a song; kept on the phone (`saveSingers`), an empty one falls back to the admin's.
+
+## Joker Rush
+The fourth part of a lecture (`lib/rush.dart`): words with their Arabic meaning in the lecture doc as `rush.page` = {words: [{en, ar}], made}. 3 seconds to answer, then the answer
+shows by itself; no grades. Order and language are random each time, never alternating (the owner asked for no pattern). The questions are in both languages, so Arabic is allowed there.
+`assets/meanings.txt` fills in common words for the admin (`en=ar|...`), who can correct them.

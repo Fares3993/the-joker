@@ -1,0 +1,428 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'backend.dart';
+import 'celebrate.dart';
+import 'course.dart';
+import 'theme.dart';
+
+/// A word of Joker Rush and its meaning in Arabic.
+typedef RushWord = ({String en, String ar});
+List<RushWord> rushWords(Map page) => [for (final w in page['words'] as List) (en: '${w['en']}', ar: '${w['ar']}')];
+
+const answerTime = Duration(seconds: 3), _showTime = Duration(milliseconds: 2500);
+const _most = 100;
+const _arabic = 'PlexArabic';
+
+/// Every word once, in any order. A coin decides each time which language is asked, so nobody can guess what comes.
+List<(RushWord, bool arabic)> rushRound(List<RushWord> words, Random random) => [for (final w in [...words]..shuffle(random)) (w, random.nextBool())];
+
+Map<String, String>? _known;
+
+/// The meanings of common words, which come with the app.
+Future<Map<String, String>> knownMeanings() async => _known ??= {
+  for (final p in (await rootBundle.loadString('assets/meanings.txt')).split(RegExp(r'[|\n]')))
+    if (p.contains('=')) p.substring(0, p.indexOf('=')): p.substring(p.indexOf('=') + 1).trim(),
+};
+
+/// Joker Rush of a lecture: loads its words, for admins with a way to change them.
+class LectureRush extends StatefulWidget {
+  const LectureRush(this.api, this.level, this.lecture, {super.key, this.edit = false});
+  final Backend api;
+  final Level level;
+  final int lecture;
+  final bool edit;
+  @override
+  State<LectureRush> createState() => _LectureRushState();
+}
+
+class _LectureRushState extends State<LectureRush> {
+  Map? _page;
+  bool _loaded = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final all = await widget.api.call('lecture', {'p_level': widget.level.id, 'p_lecture': widget.lecture});
+      if (mounted) setState(() { _page = all['rush']?['page'] as Map?; _loaded = true; });
+    } catch (e) {
+      if (mounted && !_loaded) setState(() => _error = errorText(e));
+    }
+  }
+
+  Future<void> _edit() async {
+    final page = _page;
+    final saved = await Navigator.push(context, MaterialPageRoute<bool>(
+      builder: (_) => RushEditor(widget.api, widget.level, widget.lecture, page == null ? const [] : rushWords(page), canRemove: page != null)));
+    if (saved == true && mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page;
+    if (page != null) return RushScreen(rushWords(page), key: ValueKey(page['made']), onEdit: widget.edit ? _edit : null);
+    return Scaffold(
+      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Joker Rush', style: title(22))),
+      body: Center(child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: _error != null
+            ? Column(mainAxisSize: MainAxisSize.min, children: [Text(_error!, textAlign: TextAlign.center), TextButton(onPressed: _load, child: const Text('Try again'))])
+            : !_loaded ? const CircularProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                const Hat(width: 120),
+                const SizedBox(height: 22),
+                Text(widget.edit ? 'No words yet. Write English words, and the Joker asks for their meanings.' : 'Nothing here yet.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.55, color: soft)),
+                if (widget.edit) ...[
+                  const SizedBox(height: 22),
+                  FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.bolt, color: ink), label: const Text('Add words')),
+                ],
+              ]),
+      )),
+    );
+  }
+}
+
+enum _Step { ready, asking, answer, done }
+
+/// The Joker asks, waits three seconds, shows the answer and goes on. Nothing is graded or kept.
+class RushScreen extends StatefulWidget {
+  const RushScreen(this.words, {super.key, this.onEdit, this.random});
+  final List<RushWord> words;
+
+  /// For admins.
+  final VoidCallback? onEdit;
+  final Random? random;
+  @override
+  State<RushScreen> createState() => _RushScreenState();
+}
+
+class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateMixin {
+  late final _random = widget.random ?? Random();
+  // Keeps its real length on phones where animations are turned off.
+  late final _time = AnimationController(vsync: this, animationBehavior: AnimationBehavior.preserve)
+    ..addStatusListener((s) { if (s == AnimationStatus.completed) _next(); });
+  _Step _step = _Step.ready;
+  List<(RushWord, bool)> _round = const [];
+  int _at = 0;
+  bool _paused = false;
+
+  @override
+  void dispose() {
+    _time.dispose();
+    Device.stayAwake(false).ignore();
+    super.dispose();
+  }
+
+  void _start() {
+    Device.stayAwake(true).ignore(); // nobody touches the phone while it asks
+    setState(() { _round = rushRound(widget.words, _random); _at = 0; });
+    _go(_Step.asking);
+  }
+
+  void _go(_Step s) {
+    setState(() { _step = s; _paused = false; });
+    if (s == _Step.done) {
+      _time.stop();
+      Device.stayAwake(false).ignore();
+      return;
+    }
+    _time.duration = s == _Step.asking ? answerTime : _showTime;
+    _time.forward(from: 0);
+  }
+
+  /// The answer after the question, and the next question after the answer.
+  void _next() {
+    if (_step == _Step.asking) {
+      HapticFeedback.mediumImpact();
+      return _go(_Step.answer);
+    }
+    if (_at + 1 == _round.length) return _go(_Step.done);
+    _at++;
+    _go(_Step.asking);
+  }
+
+  void _pause() {
+    setState(() => _paused = !_paused);
+    _paused ? _time.stop() : _time.forward();
+  }
+
+  void _edit() {
+    _time.stop();
+    setState(() => _step = _Step.ready);
+    Device.stayAwake(false).ignore();
+    widget.onEdit!();
+  }
+
+  static Widget _word(String s, bool arabic, double size, Color color) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(s, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr, maxLines: 1,
+      style: TextStyle(fontFamily: arabic ? _arabic : serif, fontSize: size, height: 1.35, fontWeight: FontWeight.w700, color: color)),
+  );
+
+  static Widget _ask(String s, bool arabic) => Text(s, textAlign: TextAlign.center, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+    style: TextStyle(fontFamily: arabic ? _arabic : 'Plex', fontSize: arabic ? 21 : 19, height: 1.5, color: soft));
+
+  Widget _question() {
+    final (word, arabic) = _round[_at];
+    final shown = _step == _Step.answer;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: LinearProgressIndicator(value: (_at + (shown ? 1 : 0)) / _round.length, minHeight: 6, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)),
+          const SizedBox(width: 14),
+          Text('${_at + 1} of ${_round.length}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: soft)),
+        ]),
+        Expanded(child: Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+            Container(
+              width: double.infinity, margin: const EdgeInsets.only(top: 50), padding: const EdgeInsets.fromLTRB(20, 48, 20, 26),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26), border: Border.all(color: gold, width: 2),
+                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF561426), Color(0xFF2A0F1A)]),
+                boxShadow: const [BoxShadow(color: Color(0x40F0C067), blurRadius: 34)],
+              ),
+              child: Semantics(liveRegion: true, child: Column(children: [
+                _ask(arabic ? 'ما معنى' : 'What is the meaning of', arabic),
+                const SizedBox(height: 4),
+                _word(arabic ? word.ar : word.en, arabic, 50, cream),
+                const SizedBox(height: 4),
+                _ask(arabic ? 'بالإنجليزية؟' : 'in Arabic?', arabic),
+              ])),
+            ),
+            const Hat(width: 104),
+          ]),
+          const SizedBox(height: 26),
+          // The ring and the answer take the same room, so nothing jumps.
+          SizedBox(height: 132, child: shown
+              ? TweenAnimationBuilder(
+                  key: ValueKey(_at), tween: Tween(begin: .6, end: 1.0), duration: const Duration(milliseconds: 320), curve: Curves.easeOutBack,
+                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                  child: Center(child: Container(
+                    width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(22)),
+                    child: Semantics(liveRegion: true, child: _word(arabic ? word.en : word.ar, !arabic, 42, ink)),
+                  )),
+                )
+              : AnimatedBuilder(animation: _time, builder: (_, _) => Center(child: SizedBox.square(
+                  dimension: 118,
+                  child: Stack(fit: StackFit.expand, children: [
+                    CircularProgressIndicator(value: 1 - _time.value, strokeWidth: 9, strokeCap: StrokeCap.round, color: gold, backgroundColor: cardLine),
+                    Center(child: Text('${max(1, (answerTime.inSeconds * (1 - _time.value)).ceil())}', textScaler: TextScaler.noScaling, style: title(50, cream))),
+                  ]),
+                )))),
+        ])))),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton.filled(
+            tooltip: _paused ? 'Go on' : 'Pause', iconSize: 34, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(backgroundColor: gold, foregroundColor: ink),
+            icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded), onPressed: _pause,
+          ),
+          const SizedBox(width: 22),
+          IconButton.outlined(
+            tooltip: shown ? 'Next question' : 'Show the answer', iconSize: 30, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(foregroundColor: cream, side: const BorderSide(color: Color(0xFF9C7440))),
+            icon: const Icon(Icons.skip_next_rounded), onPressed: _next,
+          ),
+        ]),
+        SizedBox(height: MediaQuery.paddingOf(context).bottom + 22),
+      ]),
+    );
+  }
+
+  Widget _intro() => Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(28),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Hat(width: 170),
+      const SizedBox(height: 26),
+      Text('Are you ready?', textAlign: TextAlign.center, style: title(32, gold)),
+      const SizedBox(height: 14),
+      Text('The Joker asks for the meaning of ${_count(widget.words.length)}. Say each answer in 3 seconds, before it shows.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.55)),
+      const SizedBox(height: 8),
+      const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
+      const SizedBox(height: 34),
+      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _start, icon: const Icon(Icons.bolt, color: ink), label: const Text('Start'))),
+    ]),
+  ));
+
+  Widget _end() => Fireworks(bursts: 6, child: Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(28),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Hat(width: 170),
+      const SizedBox(height: 26),
+      Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
+      const SizedBox(height: 12),
+      Text('You practiced ${_count(_round.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+      const SizedBox(height: 34),
+      SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
+      const SizedBox(height: 6),
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+    ]),
+  )));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text('Joker Rush', style: title(22))),
+      actions: [if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit), const SizedBox(width: 4)],
+    ),
+    body: switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() },
+  );
+}
+
+String _count(int n) => n == 1 ? '1 word' : '$n words';
+
+/// An admin writes English words. The app knows the meanings of common ones; the admin writes or corrects the others.
+class RushEditor extends StatefulWidget {
+  const RushEditor(this.api, this.level, this.lecture, this.words, {super.key, this.canRemove = false});
+  final Backend api;
+  final Level level;
+  final int lecture;
+  final List<RushWord> words;
+  final bool canRemove;
+  @override
+  State<RushEditor> createState() => _RushEditorState();
+}
+
+class _RushEditorState extends State<RushEditor> {
+  final _text = TextEditingController(), _focus = FocusNode();
+  late final _rows = [for (final w in widget.words) (w.en, TextEditingController(text: w.ar))];
+  final _old = <TextEditingController>[];
+  String? _wrong, _error;
+  bool _changed = false, _busy = false, _checked = false;
+
+  @override
+  void dispose() {
+    for (final c in [_text, for (final r in _rows) r.$2, ..._old]) { c.dispose(); }
+    _focus.dispose();
+    super.dispose();
+  }
+
+  static bool _isArabic(String s) => RegExp(r'[\u0621-\u064A]').hasMatch(s);
+
+  /// Takes the good words out of the field and leaves the others there. False if some were left.
+  Future<bool> _add() async {
+    final known = await knownMeanings();
+    if (!mounted) return false;
+    final left = <String>[];
+    String? wrong;
+    setState(() {
+      for (final part in _text.text.split(RegExp(r'[,;،\n]+')).map((p) => p.trim()).where((p) => p.isNotEmpty)) {
+        // "Dog = كلب" gives the meaning as well.
+        final cut = part.indexOf(RegExp('[=:]')), en = (cut < 0 ? part : part.substring(0, cut)).trim().replaceAll(RegExp(r'\s+'), ' ');
+        final own = cut < 0 ? '' : part.substring(cut + 1).trim();
+        final no = !RegExp(r"^[A-Za-z][A-Za-z0-9 '’-]*$").hasMatch(en) ? 'Use English letters only.'
+            : en.length > 40 ? '“$en” is too long.'
+            : _rows.length >= _most ? 'At most $_most words.' : null;
+        if (no != null) {
+          wrong ??= no;
+          left.add(part);
+        } else if (!_rows.any((r) => r.$1.toLowerCase() == en.toLowerCase())) {
+          _rows.add((en[0].toUpperCase() + en.substring(1), TextEditingController(text: own.isNotEmpty ? own : known[en.toLowerCase().replaceAll('’', "'")] ?? '')));
+          _changed = true;
+        }
+      }
+      _wrong = wrong;
+      _text.text = left.join(', ');
+      _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    });
+    return left.isEmpty;
+  }
+
+  Future<void> _send(String fn, Map<String, dynamic> more) async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.api.call(fn, {'p_level': widget.level.id, 'p_lecture': widget.lecture, 'p_kind': 'rush', 'p_id': 'page', ...more});
+      _changed = false;
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _error = errorText(e); });
+    }
+  }
+
+  Future<void> _save() async {
+    // A word still in the field counts too.
+    if (!await _add() || !mounted) return;
+    if (_rows.isEmpty) return setState(() => _wrong = 'Write at least one word.');
+    final missing = _rows.where((r) => !_isArabic(r.$2.text)).firstOrNull;
+    if (missing != null) return setState(() { _checked = true; _error = 'Write the meaning of “${missing.$1}” in Arabic.'; });
+    await _send('admin_save_scene', {'p_scene': {
+      'words': [for (final (en, ar) in _rows) {'en': en, 'ar': ar.text.trim()}], 'made': DateTime.now().millisecondsSinceEpoch,
+    }});
+  }
+
+  Future<void> _remove() async {
+    if (await confirm(context, 'Remove these words?', 'Students will not see Joker Rush in this lecture any more.', 'Remove')) await _send('admin_delete_scene', {'p_parts': 0});
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_changed,
+    onPopInvokedWithResult: (gone, _) async {
+      if (gone || _busy || !await confirm(context, 'Leave without saving?', 'The words stay as they were.', 'Leave')) return;
+      setState(() => _changed = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (context.mounted) Navigator.pop(context); });
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text('Joker Rush words', style: title(22))),
+        actions: [if (widget.canRemove) IconButton(tooltip: 'Remove all words', icon: const Icon(Icons.delete_outline, color: warn), onPressed: _busy ? null : _remove), const SizedBox(width: 4)],
+      ),
+      body: Column(children: [
+        Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 20), children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: TextField(
+              controller: _text, focusNode: _focus, style: inputStyle, autocorrect: false, textInputAction: TextInputAction.done, minLines: 1, maxLines: 4, keyboardType: TextInputType.text,
+              decoration: InputDecoration(labelText: 'English words', helperText: 'Put a comma between the words.', helperMaxLines: 2, errorText: _wrong),
+              onSubmitted: (_) { _add(); _focus.requestFocus(); },
+            )),
+            const SizedBox(width: 10),
+            FilledButton(onPressed: _busy ? null : _add, child: const Text('Add')),
+          ]),
+          const SizedBox(height: 16),
+          if (_rows.isEmpty)
+            const Padding(padding: EdgeInsets.only(top: 30), child: Text('The app fills in the meaning of common words. You can change it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.5, color: soft)))
+          else ...[
+            Text('${_count(_rows.length)}. Check each meaning.', style: const TextStyle(fontSize: 14, color: soft)),
+            const SizedBox(height: 10),
+            for (final row in _rows) Padding(
+              key: ObjectKey(row.$2), padding: const EdgeInsets.only(bottom: 9),
+              child: Row(children: [
+                Expanded(flex: 4, child: Text(row.$1, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                const SizedBox(width: 8),
+                Expanded(flex: 5, child: Semantics(label: 'Meaning of ${row.$1}', child: TextField(
+                  controller: row.$2, textDirection: TextDirection.rtl, maxLength: 40, textInputAction: TextInputAction.next,
+                  style: const TextStyle(fontFamily: _arabic, fontSize: 18, color: cream),
+                  onChanged: (_) => setState(() { _changed = true; _error = null; }),
+                  decoration: InputDecoration(
+                    counterText: '', isDense: true, hintText: 'Arabic meaning', hintTextDirection: TextDirection.ltr, hintStyle: const TextStyle(fontFamily: 'Plex', fontSize: 14, color: soft),
+                    enabledBorder: _checked && !_isArabic(row.$2.text) ? OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: warn, width: 1.5)) : null,
+                  ),
+                ))),
+                IconButton(
+                  tooltip: 'Remove ${row.$1}', icon: const Icon(Icons.close, size: 20, color: soft),
+                  onPressed: _busy ? null : () => setState(() { _rows.remove(row); _old.add(row.$2); _changed = true; _error = null; }),
+                ),
+              ]),
+            ),
+          ],
+        ])),
+        Container(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.paddingOf(context).bottom),
+          decoration: const BoxDecoration(color: Color(0xFF24111A), border: Border(top: BorderSide(color: cardLine))),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: warn))),
+            SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving' : 'Save for students'))),
+          ]),
+        ),
+      ]),
+    ),
+  );
+}

@@ -55,6 +55,11 @@ class MainActivity : FlutterActivity() {
                         }
                         "pickGoogleAccount" -> pickGoogleAccount(result)
                         "install" -> result.success(install(call.arguments as String))
+                        "awake" -> {
+                            val on = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                            if (call.arguments as Boolean) window.addFlags(on) else window.clearFlags(on)
+                            result.success(null)
+                        }
                         "certificate" -> result.success(certificate(call.argument("png")!!, call.argument("name")!!, call.argument("send")!!))
                         "shrinkVideo" -> Videos.shrink(this, call.argument("from")!!, call.argument("to")!!, result)
                         "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)

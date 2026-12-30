@@ -102,6 +102,9 @@ class Device {
   static Future<bool> certificate(Uint8List png, String name, {required bool send}) async =>
       await _channel.invokeMethod<bool>('certificate', {'png': png, 'name': name, 'send': send}) ?? false;
 
+  /// Keeps the screen on while the app asks questions by itself.
+  static Future<void> stayAwake(bool on) => _channel.invokeMethod<void>('awake', on);
+
   /// Screenshots start blocked natively; only admins, and students they allow, get them.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 

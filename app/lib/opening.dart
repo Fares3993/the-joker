@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'dedication.dart';
 import 'theme.dart';
 
 /// Off in tests of other things.
@@ -10,7 +11,8 @@ bool showOpening = true;
 /// The app has something to show behind the curtain.
 final stageReady = ValueNotifier(false);
 
-/// A closed curtain over the app when it starts. It opens once, when the first page is ready.
+/// What everyone sees when the app starts: a curtain opens on the dedication, which stays while the app loads
+/// and then gives way to the first page.
 class OpeningCurtain extends StatefulWidget {
   const OpeningCurtain({super.key, required this.child});
   final Widget child;
@@ -18,33 +20,41 @@ class OpeningCurtain extends StatefulWidget {
   State<OpeningCurtain> createState() => _OpeningCurtainState();
 }
 
-class _OpeningCurtainState extends State<OpeningCurtain> with SingleTickerProviderStateMixin {
-  late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700));
-  bool _gone = !showOpening, _seen = false;
+class _OpeningCurtainState extends State<OpeningCurtain> with TickerProviderStateMixin {
+  late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
+  late final _leave = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+  bool _gone = !showOpening, _seen = false, _raised = false;
 
   @override
   void initState() {
     super.initState();
     if (_gone) return;
     stageReady.addListener(_try);
-    _open.addStatusListener((s) { if (s == AnimationStatus.completed) setState(() => _gone = true); });
+    _open.addStatusListener((s) { if (s == AnimationStatus.completed) setState(() => _raised = true); });
+    _leave.addStatusListener((s) { if (s == AnimationStatus.completed) setState(() => _gone = true); });
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      MediaQuery.disableAnimationsOf(context) ? setState(() => _raised = true) : _open.forward();
+    });
     // Long enough to be seen; never so long that a slow network hides what the app says about it.
-    Future.delayed(const Duration(milliseconds: 700), () { _seen = true; _try(); });
-    Future.delayed(const Duration(milliseconds: 3000), _start);
+    Future.delayed(const Duration(milliseconds: 4200), _enough);
+    Future.delayed(const Duration(seconds: 9), _go);
   }
 
-  void _try() { if (_seen && stageReady.value) _start(); }
+  void _enough() { _seen = true; _try(); }
+  void _try() { if (_seen && stageReady.value) _go(); }
 
-  void _start() {
-    if (!mounted || _gone || _open.isAnimating || _open.isCompleted) return;
+  void _go() {
+    if (!mounted || _gone || _leave.isAnimating || _leave.isCompleted) return;
     if (MediaQuery.disableAnimationsOf(context)) return setState(() => _gone = true);
-    _open.forward();
+    _leave.forward();
   }
 
   @override
   void dispose() {
     stageReady.removeListener(_try);
     _open.dispose();
+    _leave.dispose();
     super.dispose();
   }
 
@@ -52,8 +62,31 @@ class _OpeningCurtainState extends State<OpeningCurtain> with SingleTickerProvid
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
     // Always at the same place in the tree, so the app keeps its state when the curtain is gone.
     KeyedSubtree(key: const ValueKey('stage'), child: widget.child),
-    if (!_gone) AnimatedBuilder(
-      animation: _open,
+    if (!_gone) FadeTransition(
+      key: const ValueKey('opening'),
+      opacity: Tween(begin: 1.0, end: 0.0).animate(CurvedAnimation(parent: _leave, curve: Curves.easeInOut)),
+      child: Stack(fit: StackFit.expand, children: [
+        // Whoever has read it goes on with a tap.
+        GestureDetector(
+          behavior: HitTestBehavior.opaque, onTap: _enough,
+          child: Material(
+            color: stage,
+            child: Column(children: [
+              const Expanded(child: DedicationTab()),
+              Padding(
+                padding: EdgeInsets.fromLTRB(90, 4, 90, 22 + MediaQuery.paddingOf(context).bottom),
+                child: Semantics(label: 'Loading', child: const LinearProgressIndicator(minHeight: 4, borderRadius: BorderRadius.all(Radius.circular(2)), color: gold, backgroundColor: cardLine)),
+              ),
+            ]),
+          ),
+        ),
+        if (!_raised) _curtain(),
+      ]),
+    ),
+  ]);
+
+  Widget _curtain() => AnimatedBuilder(
+    animation: _open,
       builder: (context, _) {
         final t = Curves.easeInOutCubic.transform(_open.value), size = MediaQuery.sizeOf(context);
         final words = 1 - Curves.easeOut.transform((_open.value / .28).clamp(0, 1));
@@ -91,8 +124,7 @@ class _OpeningCurtainState extends State<OpeningCurtain> with SingleTickerProvid
           ])),
         );
       },
-    ),
-  ]);
+  );
 }
 
 /// Half of a closed curtain: velvet in folds, with a gold edge where it meets the other half.

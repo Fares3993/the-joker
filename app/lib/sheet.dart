@@ -433,7 +433,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
     // The pen comes at once; it does not wait for the internet.
     final hole = {'points': points, 'at': at};
     setState(() { _fresh = id; _making[id] = hole; });
-    await _holes({id: hole}, points == 0 ? 'Hole made' : '$points points taken off');
+    await _holes({id: hole}, '$points points taken off');
     if (!mounted) return;
     setState(() {
       _making.remove(id);

@@ -35,6 +35,7 @@ import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/sheet.dart';
 import 'package:the_joker/student.dart';
+import 'package:the_joker/rush.dart';
 import 'package:the_joker/theme.dart';
 import 'package:the_joker/update.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -242,6 +243,7 @@ void main() {
     await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
     await (FontLoader('Amiri')..addFont(file('assets/fonts/Amiri.ttf'))..addFont(file('assets/fonts/AmiriBold.ttf'))).load();
     await (FontLoader('TigerSC')..addFont(file('assets/fonts/TigerSC.ttf'))).load();
+    await (FontLoader('PlexArabic')..addFont(file('assets/fonts/PlexArabic.ttf'))).load();
     await (FontLoader('Vibes')..addFont(file('assets/fonts/GreatVibes.ttf'))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root != null) await (FontLoader('MaterialIcons')..addFont(file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'))).load();
@@ -1027,17 +1029,42 @@ void main() {
     expect(find.byTooltip('Play'), findsOneWidget, reason: 'over, and not started again');
     expect(video.playing, false);
 
-    // One word, with its sound, and nothing after it.
+    // One word, with its sound.
     await t.ensureVisible(find.text('fine.'));
     await t.tap(find.text('fine.'));
     await t.pump(const Duration(milliseconds: 20));
     expect((video.playing, video.volume), (true, 1.0));
     expect(video.at, inInclusiveRange(2750, 2900));
+    // It goes on after the word, to the end of the video.
     for (var i = 0; i < 40; i++) {
       await t.pump(const Duration(milliseconds: 25));
     }
+    expect(video.playing, true);
+    expect(video.at, greaterThan(3600));
+    await until(4990);
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 25));
+    }
     expect(video.playing, false);
-    expect(video.at, inInclusiveRange(3150, 3400));
+    // The loudspeaker of a line, with the video stopped, says only that line.
+    await t.tap(find.byTooltip('Hear this line').hitTestable().first);
+    await t.pump(const Duration(milliseconds: 20));
+    expect(video.playing, true);
+    for (var i = 0; i < 120 && video.playing; i++) {
+      await t.pump(const Duration(milliseconds: 25));
+    }
+    expect((video.playing, video.at < 4900), (false, true));
+    // While it plays, a word of another line jumps there and it goes on as well.
+    await t.tap(find.byTooltip('Play'));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.ensureVisible(find.text('fine.'));
+    await t.tap(find.text('fine.'));
+    await t.pump(const Duration(milliseconds: 20));
+    expect(video.at, inInclusiveRange(2750, 2900));
+    await until(3700);
+    expect(video.playing, true);
+    await t.tap(find.byTooltip('Pause'));
+    await t.pump();
     for (var i = 0; i < 4; i++) {
       await t.tap(find.byType(BackButton));
       await settle(t);
@@ -1364,7 +1391,7 @@ void main() {
     await end(t);
   });
 
-  testWidgets('after 50 points only holes without points', (t) async {
+  testWidgets('after 50 points there are no more holes', (t) async {
     final b = FakeBackend()..role = 'admin';
     b.course = withLectures(defaultCourse(), 1, 1);
     b.sheets['u1_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 50, 'homework': 100}, 'holes': <String, dynamic>{
@@ -1387,25 +1414,12 @@ void main() {
     await t.tap(find.text('−5'), warnIfMissed: false);
     await t.pump();
     expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Make the hole')).enabled, false, reason: 'no points left to take');
-    await t.tap(find.text('No points off'));
-    await t.pump();
-    await shot(t, '51-hole-no-points');
-    await t.tap(find.text('Make the hole'));
-    for (var i = 0; i < 160; i++) {
-      await t.pump(const Duration(milliseconds: 50));
-    }
-    final free = (b.sheets['u1_1']!['1']['holes'] as Map).values.last;
-    expect((free['points'], (free['at'] as List).length), (0, 2));
-    expect(find.text('Holes −50'), findsOneWidget, reason: 'nothing more taken off');
-    expect(find.text('100'), findsWidgets);
-    await t.runAsync(() async {
-      for (final e in find.byType(Image).evaluate()) {
-        await precacheImage((e.widget as Image).image, e);
-      }
-    });
+    expect(find.text('No points off'), findsNothing, reason: 'every hole takes points');
+    expect(find.textContaining('Remove a hole to make another'), findsOneWidget);
+    await shot(t, '51-hole-no-more');
+    await t.tapAt(const Offset(20, 20));
     await settle(t);
-    expect(find.byWidgetPredicate((w) => w is Image && '${w.image}'.contains('/holes/')), findsNWidgets(5));
-    await shot(t, '52-paper-no-points');
+    expect((b.sheets['u1_1']!['1']['holes'] as Map).length, 2);
     await t.tap(find.byKey(const ValueKey('hole-2')).first);
     await settle(t);
     await t.tap(find.text('Remove'));
@@ -2140,33 +2154,60 @@ void main() {
     Finder drapes() => find.byWidgetPredicate((w) => w is CustomPaint && w.painter is DrapePainter);
     expect(drapes(), findsNWidgets(2));
     await shot(t, '77-curtain-closed');
-    await t.pump(const Duration(milliseconds: 700));
+    await t.runAsync(() => precacheImage(const AssetImage('assets/images/teacher.webp'), t.element(find.byType(OpeningCurtain))));
+    // It opens on the dedication, while the first page gets ready behind it.
+    await t.pump(const Duration(milliseconds: 550));
     await t.pump();
-    await t.pump(const Duration(milliseconds: 700));
+    await t.pump(const Duration(milliseconds: 800));
     await shot(t, '78-curtain-opening');
-    await t.pump(const Duration(milliseconds: 450));
-    await shot(t, '79-curtain-half');
-    expect(find.text('Your levels'), findsOneWidget, reason: 'the page is already behind it');
-    await t.pump(const Duration(milliseconds: 700));
+    await t.pump(const Duration(milliseconds: 750));
     await t.pump();
+    Finder splash() => find.byKey(const ValueKey('opening'));
     expect(drapes(), findsNothing);
+    expect(find.descendant(of: splash(), matching: find.byType(DedicationTab)), findsOneWidget);
+    expect(find.text('Your levels'), findsOneWidget, reason: 'the page is already behind it');
+    await shot(t, '79-dedication-loading');
+    await t.pump(const Duration(milliseconds: 1500));
+    expect(splash(), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump();
+    expect(splash(), findsNothing);
     // The page can be used, and the curtain does not come back.
     await t.tap(find.text('Honor board'));
     await settle(t);
     expect(find.text('The first three of all levels'), findsOneWidget);
     await t.pump(const Duration(seconds: 5));
-    expect(drapes(), findsNothing);
+    expect(splash(), findsNothing);
+    await t.tap(find.text('Dedication').last);
+    await settle(t);
+    expect(find.byType(DedicationTab), findsOneWidget, reason: 'its tab stays');
     await end(t);
 
-    // Without internet nothing is ready; it still opens, so the app can say why.
+    // Without internet nothing is ready; it still goes, so the app can say why.
     stageReady.value = false;
-    await t.pumpWidget(MaterialApp(home: OpeningCurtain(key: UniqueKey(), child: const Placeholder())));
-    await t.pump(const Duration(milliseconds: 2900));
-    expect(drapes(), findsNWidgets(2));
-    await t.pump(const Duration(milliseconds: 200));
-    await t.pump(const Duration(milliseconds: 1800));
+    Future<void> open() => t.pumpWidget(MaterialApp(home: OpeningCurtain(key: UniqueKey(), child: const Placeholder())));
+    await open();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump(const Duration(seconds: 6));
+    expect(splash(), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 900));
+    await t.pump(const Duration(milliseconds: 600));
     await t.pump();
-    expect(drapes(), findsNothing);
+    expect(splash(), findsNothing);
+    // A tap goes on as soon as the app is ready.
+    stageReady.value = true;
+    await open();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 1600));
+    await t.pump();
+    await t.tapAt(const Offset(200, 400));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump();
+    expect(splash(), findsNothing);
+    await t.pump(const Duration(seconds: 9));
   });
 
   test('the app hides any words an admin writes, in three directions', () {
@@ -2206,6 +2247,118 @@ void main() {
       }
     }
     expect(makePuzzle([for (var i = 0; i < 20; i++) String.fromCharCodes([for (var k = 0; k < 12; k++) 65 + (i * 7 + k * 5) % 26])], Random(1)), null, reason: 'too much for one page');
+  });
+
+  test('Joker Rush asks every word once, with no pattern in the languages', () async {
+    final words = [for (var i = 0; i < 12; i++) (en: 'w$i', ar: 'م$i')], random = Random(7);
+    var same = 0, arabic = 0;
+    final orders = <String>{}, first = <String>{};
+    for (var n = 0; n < 500; n++) {
+      final round = rushRound(words, random);
+      expect({for (final (w, _) in round) w.en}.length, 12);
+      orders.add([for (final (w, _) in round) w.en].join());
+      first.add([for (final (_, a) in round) a ? 'a' : 'e'].join());
+      arabic += round.where((r) => r.$2).length;
+      for (var i = 1; i < 12; i++) { if (round[i].$2 == round[i - 1].$2) same++; }
+    }
+    expect(orders.length, 500);
+    expect(first.length, greaterThan(400));
+    expect(arabic / 6000, inInclusiveRange(.46, .54), reason: 'both as often');
+    expect(same / 5500, inInclusiveRange(.46, .54), reason: 'the last language says nothing about the next');
+  });
+
+  testWidgets('an admin writes the words of Joker Rush, a student practices them', (t) async {
+    addTearDown(t.view.reset);
+    t.view
+      ..physicalSize = const Size(780, 1688)
+      ..devicePixelRatio = 2;
+    final b = FakeBackend()..role = 'admin', level = levelsOf(null).first;
+    b.course = withLectures(defaultCourse(), 1, 2);
+    Future<void> open(bool edit) async {
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), theme: jokerTheme(), home: LessonScreen(b, level, 2, edit: edit)));
+      await settle(t);
+      await t.ensureVisible(find.text('Joker Rush'));
+      if (!edit) await shot(t, '83-lecture-five');
+      await t.tap(find.text('Joker Rush'));
+      await settle(t);
+    }
+    await open(false);
+    expect(find.text('Nothing here yet.'), findsOneWidget);
+    await open(true);
+    await t.runAsync(knownMeanings);
+    await t.tap(find.text('Add words'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'dog, Teacher, good morning, كلب, blorb, dog, garden = جنينة');
+    await t.tap(find.text('Add'));
+    await settle(t);
+    expect(find.text('Use English letters only.'), findsOneWidget);
+    expect(find.text('5 words. Check each meaning.'), findsOneWidget);
+    for (final m in ['كلب', 'مدرس', 'صباح الخير', 'جنينة']) {
+      expect(find.widgetWithText(TextField, m), findsWidgets);
+    }
+    await t.enterText(find.byType(TextField).first, '');
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    expect(find.text('Write the meaning of “Blorb” in Arabic.'), findsOneWidget);
+    expect(b.lectures, isEmpty);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle(t);
+    await shot(t, '84-rush-editor');
+    await t.tap(find.byTooltip('Remove Blorb'));
+    await settle(t);
+    await t.tap(find.text('Save for students'));
+    await settle(t);
+    final page = b.lectures['1 2']!['rush']['page'] as Map;
+    expect(page['words'], [{'en': 'Dog', 'ar': 'كلب'}, {'en': 'Teacher', 'ar': 'مدرس'}, {'en': 'Good morning', 'ar': 'صباح الخير'}, {'en': 'Garden', 'ar': 'جنينة'}]);
+    // The admin can run it as well.
+    expect(find.byTooltip('Edit the words'), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
+
+    await open(false);
+    expect(find.byTooltip('Edit the words'), findsNothing);
+    await shot(t, '85-rush-ready');
+    await t.tap(find.text('Start'));
+    await t.pump();
+    final english = {for (final w in page['words'] as List) w['en']: w['ar']}, back = {for (final e in english.entries) e.value: e.key};
+    final asked = <String>{}, taken = <String>{};
+    for (var i = 1; i <= 4; i++) {
+      expect(find.text('$i of 4'), findsOneWidget);
+      final inArabic = find.text('ما معنى').evaluate().isNotEmpty;
+      expect(find.text('What is the meaning of'), inArabic ? findsNothing : findsOneWidget);
+      final from = inArabic ? back : english, word = from.keys.singleWhere((w) => find.text('$w').evaluate().isNotEmpty);
+      asked.add(inArabic ? '${from[word]}' : '$word');
+      await t.pump(const Duration(milliseconds: 1500));
+      expect(find.text('2'), findsOneWidget);
+      if (taken.add('ask $inArabic')) await shot(t, inArabic ? '86-rush-arabic' : '86-rush-english');
+      expect(find.text('${from[word]}'), findsNothing, reason: 'not yet');
+      if (i == 2) {
+        // A pause holds the time.
+        await t.tap(find.byTooltip('Pause'));
+        await t.pump(const Duration(seconds: 20));
+        expect(find.text('2'), findsOneWidget);
+        await t.tap(find.byTooltip('Go on'));
+        await t.pump();
+      }
+      await t.pump(const Duration(milliseconds: 1550));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('${from[word]}'), findsOneWidget, reason: 'the answer comes by itself');
+      if (taken.add('answer')) await shot(t, '87-rush-answer');
+      await t.pump(const Duration(milliseconds: 2200));
+      await t.pump();
+    }
+    expect(asked.length, 4);
+    await settle(t);
+    expect(find.text('You practiced 4 words.'), findsOneWidget);
+    await shot(t, '88-rush-done');
+    await t.tap(find.text('Play again'));
+    await t.pump();
+    expect(find.text('1 of 4'), findsOneWidget);
+    await t.tap(find.byTooltip('Show the answer'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.byTooltip('Next question'), findsOneWidget);
+    // Closed in the middle: nothing goes on.
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
   });
 
   testWidgets('an admin writes words in any lecture, a student plays the puzzle', (t) async {
