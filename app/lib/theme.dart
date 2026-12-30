@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 const stage = Color(0xFF170B12);
@@ -218,7 +220,7 @@ class StageScreen extends StatelessWidget {
       body: LayoutBuilder(builder: (context, box) {
         // Against the whole screen, so nothing shrinks when the keyboard opens.
         final screen = MediaQuery.sizeOf(context), small = screen.height < 700;
-        final circle = (screen.height * .332).clamp(150.0, screen.width * .72);
+        final circle = (screen.height * .332).clamp(150.0, max(150.0, screen.width * .72)).toDouble();
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: box.maxHeight),

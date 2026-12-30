@@ -43,3 +43,8 @@ The second part of a lecture. The same pages as Conversation with `song: true`; 
 against `c-api.h` when that package changes). The music file is kept in the same `media` pieces, after those of the video, and plays in
 place of the video's sound in the lines the student sings. `who` 2: both together. Students choose who sings each line; that stays on their phone.
 `lib/places.dart`: the cartoon's places and small things, picked from the words of each line; an admin can choose another (`place` in the line).
+
+## Try it on Android before a release
+Code that only runs on a phone (video, sound, `Videos.kt`, sherpa) must be run in a release build on an emulator before it is offered: unit tests
+do not see it, and a debug build hides what R8 breaks. `EMULATOR=1 flutter build apk --release --target-platform android-x64 -t tool/try_song.dart`
+prepares `files/song.mp4` with the models in `files/speech` and logs `TRY` lines. Without KVM it is slow: use a clip of 9 seconds.

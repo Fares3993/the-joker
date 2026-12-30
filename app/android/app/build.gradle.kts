@@ -57,6 +57,7 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
@@ -85,6 +86,7 @@ dependencies {
 }
 
 // Phones are ARM. Without this, plugins add 12 MB for Intel ones, where the app cannot start anyway.
-androidComponents {
+// EMULATOR=1 keeps them, to try a release build on an emulator (tool/try_song.dart).
+if (System.getenv("EMULATOR") == null) androidComponents {
     onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.add("lib/x86_64/**") }
 }

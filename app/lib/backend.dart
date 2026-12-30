@@ -75,6 +75,15 @@ class Device {
   static Future<int?> readSound(String from, String to) => _channel.invokeMethod<int>('readSound', {'from': from, 'to': to});
 
   /// The length of a video in milliseconds, and a small picture from it.
+  /// How the app ended last time, in a few words from the phone. Null: nothing went wrong.
+  static Future<String?> lastCrash() async {
+    try {
+      return await _channel.invokeMethod<String>('lastCrash');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Makes a sound file (AAC) from [from], 16 bit sound with one channel.
   static Future<void> writeSound(String from, int rate, String to) => _channel.invokeMethod<void>('writeSound', {'from': from, 'rate': rate, 'to': to});
 

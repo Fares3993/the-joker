@@ -1,6 +1,8 @@
 package com.fluentfuture.thejoker
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -31,6 +33,7 @@ class MainActivity : FlutterActivity() {
         // Lifted only after the server says this account is an admin or is allowed them.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+        keepCrashes()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -50,6 +53,7 @@ class MainActivity : FlutterActivity() {
                         "install" -> result.success(install(call.arguments as String))
                         "shrinkVideo" -> Videos.shrink(this, call.argument("from")!!, call.argument("to")!!, result)
                         "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)
+                        "lastCrash" -> result.success(lastCrash())
                         "writeSound" -> Videos.writeSound(this, call.argument("from")!!, call.argument("rate")!!, call.argument("to")!!, result)
                         "poster" -> Videos.poster(this, call.arguments as String, result)
                         else -> result.notImplemented()
@@ -92,6 +96,46 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    private fun crashFile() = File(cacheDir, "crash.txt")
+
+    /** Writes down what closes the app, for [lastCrash]. */
+    private fun keepCrashes() {
+        if (watching) return
+        watching = true
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            try {
+                val causes = generateSequence(e) { it.cause }.take(3).joinToString(" < ") { "${it.javaClass.name}: ${it.message}" }
+                crashFile().writeText(causes.take(400))
+            } catch (_: Throwable) {
+            }
+            before?.uncaughtException(thread, e)
+        }
+    }
+
+    /** Why the app closed the last time it closed by itself, or null. Forgets it. */
+    private fun lastCrash(): String? {
+        val kept = crashFile().takeIf { it.exists() }?.run { readText().also { delete() } }
+        if (kept != null) return kept
+        if (Build.VERSION.SDK_INT < 30) return null
+        val last = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return null
+        val why = when (last.reason) {
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone ran out of memory"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+            ApplicationExitInfo.REASON_ANR -> "not responding"
+            ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "closed by hand"
+            else -> "reason ${last.reason}"
+        }
+        // The report of a native crash names the libraries it was in.
+        val where = if (last.reason != ApplicationExitInfo.REASON_CRASH_NATIVE) "" else try {
+            val text = last.traceInputStream?.use { it.readBytes() }?.toString(Charsets.ISO_8859_1) ?: ""
+            Regex("lib[\\w.+-]+\\.so").findAll(text).map { it.value }.distinct().take(3).joinToString(" ", " ")
+        } catch (_: Exception) {
+            ""
+        }
+        return "$why$where, status ${last.status}, ${last.pss / 1024} MB ${last.description ?: ""}".trim()
+    }
+
     // ANDROID_ID is stable across reinstalls of an app signed with the same key;
     // it changes after a factory reset.
     @SuppressLint("HardwareIds")
@@ -103,6 +147,10 @@ class MainActivity : FlutterActivity() {
             "versionCode" to code(me),
             "versionName" to me.versionName,
         )
+    }
+
+    private companion object {
+        var watching = false
     }
 
     private fun code(info: PackageInfo): Int =

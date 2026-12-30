@@ -48,7 +48,7 @@ object Videos {
         }
     }
 
-    /** A copy small enough to keep in the database: 480 lines at most, about 4 MB a minute. */
+    /** A copy small enough to keep in the database: 360 lines at most, under 3 MB a minute. It is shown on a third of a phone's screen. */
     @OptIn(UnstableApi::class)
     fun shrink(activity: Activity, from: String, to: String, result: MethodChannel.Result) {
         val (width, height) = MediaMetadataRetriever().run {
@@ -63,9 +63,9 @@ object Videos {
             }
         }
         val effects = mutableListOf<Effect>()
-        if (minOf(width, height) > 480) {
+        if (minOf(width, height) > 360) {
             // Even numbers: many encoders refuse odd ones.
-            val lines = if (height <= width) 480 else (480L * height / width / 2 * 2).toInt()
+            val lines = if (height <= width) 360 else (360L * height / width / 2 * 2).toInt()
             effects.add(Presentation.createForHeight(lines))
         }
         val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(File(from)))).setEffects(Effects(emptyList(), effects)).build()
@@ -74,7 +74,7 @@ object Videos {
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .setEncoderFactory(
                 DefaultEncoderFactory.Builder(activity)
-                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(500_000).build())
+                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(300_000).build())
                     .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(64_000).build())
                     .build(),
             )

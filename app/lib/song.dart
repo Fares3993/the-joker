@@ -61,9 +61,10 @@ void takeApart(String dir, String pcm, int rate, {required String voice, require
       ..provider = 'cpu'.toNativeUtf8(allocator: arena);
     engine = create(config);
     if (engine == nullptr) throw StateError('separation');
-    // Ten seconds at a time, so a long song does not fill the memory. Each piece also hears a
-    // second before and after itself, so the joins cannot be heard.
-    const piece = 10;
+    // Nine seconds at a time, so a long song does not fill the memory. Each piece also hears a
+    // second before and after itself, so the joins cannot be heard. The models work on 11.9
+    // seconds at once: a little over that takes twice the memory and the time.
+    const piece = 9;
     final samples = arena<Float>((piece + 2) * rate), channels = arena<Pointer<Float>>(2);
     channels[0] = channels[1] = samples;
     final seconds = (sound.length / rate).ceil();

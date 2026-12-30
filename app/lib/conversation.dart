@@ -49,7 +49,7 @@ class PrepareScreen extends StatefulWidget {
 class _PrepareScreenState extends State<PrepareScreen> {
   String _step = 'Looking at the video';
   double? _part;
-  String? _error;
+  String? _error, _last;
 
   @override
   void initState() {
@@ -57,13 +57,42 @@ class _PrepareScreenState extends State<PrepareScreen> {
     _work();
   }
 
+  @override
+  void dispose() {
+    _mark(null);
+    super.dispose();
+  }
+
   void _show(String step, [double? part]) {
+    if (step != _step) _mark(step);
     if (mounted) setState(() { _step = step; _part = part; });
+  }
+
+  /// Which step is going on, in case the phone closes the app during it.
+  static Future<File> _markFile() async => File('${(await getTemporaryDirectory()).path}/preparing.txt');
+  Future<void> _marking = Future.value();
+  void _mark(String? step) => _marking = _marking.then((_) async {
+    final f = await _markFile();
+    if (step != null) {
+      await f.writeAsString(step, flush: true);
+    } else if (await f.exists()) {
+      await f.delete();
+    }
+  }).catchError((_) {});
+
+  /// Tells why the app closed the last time, if it did while preparing a video.
+  Future<void> _tellLast() async {
+    await _marking;
+    final f = await _markFile();
+    if (!await f.exists()) return;
+    final step = await f.readAsString(), why = await Device.lastCrash();
+    if (mounted) setState(() => _last = 'Last time the app closed at "$step"${why == null ? '' : ': $why'}. If it happens again, send a picture of this page.');
   }
 
   Future<void> _work() async {
     setState(() => _error = null);
     try {
+      await _tellLast();
       final tmp = await Directory('${(await getTemporaryDirectory()).path}/scene').create();
       final about = await Device.poster(widget.path);
       if (about.length > _most.inMilliseconds) throw const _Problem('Choose a video of up to 5 minutes.');
@@ -105,6 +134,8 @@ class _PrepareScreenState extends State<PrepareScreen> {
           : e is HttpException ? 'The download did not work (${e.message}). Try again in a few minutes.'
           : 'This video could not be read. Try another one.';
       if (mounted) setState(() => _error = text);
+    } finally {
+      _mark(null);
     }
   }
 
@@ -118,6 +149,7 @@ class _PrepareScreenState extends State<PrepareScreen> {
     else FilledButton(onPressed: _work, child: const Text('Try again')),
     const SizedBox(height: 10),
     TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+    if (_last != null) Padding(padding: const EdgeInsets.only(top: 18), child: Text(_last!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.45, color: soft))),
   ]);
 }
 
