@@ -1,7 +1,7 @@
 {
- "version_code": 31,
- "version_name": "1.2.6",
- "notes": "New in every lecture: The Joker, tap a card and hear it. In songs, students choose their own lines.",
- "sha256": "23a4e3ca08bc9bed85df4bbcfc3f46146c426500d024b1ee19b86c73b756617f",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.6.apk"
+ "version_code": 34,
+ "version_name": "1.2.9",
+ "notes": "New cartoon people, children too, drawn more like real life. A picture for each part of a lecture. Lines stay clear of the video.",
+ "sha256": "ae48bdcb50f0066805a2de302ce5731551fbd11ab193b7e4482fb60634d9ed25",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.9.apk"
 }
