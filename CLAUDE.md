@@ -29,3 +29,6 @@ Only admins make or remove holes (hidden for students, and refused by the rules)
 `UpdateDownload.instance` (`app/lib/update.dart`) belongs to the app, not to a screen: closing the sheet does not stop it.
 It keeps `updates/{sha256}.part` and goes on with a Range request after a cut or after the app was closed.
 Real check against GitHub: `flutter test tool/update_check.dart`.
+
+## Version numbers
+No part ever reaches 10 below version 2: 1.1.9, then 1.2.0 ... 1.2.9, then 1.3.0. From version 2: 2.01, 2.02. `release.sh` refuses anything else.

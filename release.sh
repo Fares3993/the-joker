@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 version=$(sed -n 's/^version: //p' app/pubspec.yaml); name=${version%+*}; code=${version#*+}
+# The owner never wants a 10 in a version: 1.1.9 is followed by 1.2.0, and 1.9.9 by version 2.
+[[ ! $name =~ ^1\..*[0-9][0-9] ]] || { echo "$name has a two-digit part; after 1.1.9 comes 1.2.0"; exit 1; }
 # From version 2 the owner wants 2.01, 2.02, ... pubspec cannot hold that, so 2.0.1 there means 2.01.
 if [[ $name =~ ^([2-9]|[1-9][0-9]+)\.0\.([0-9]+)$ ]]; then name=$(printf "%s.%02d" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"); fi
 [ "${1:-}" != --name ] || { echo "$name"; exit 0; }
