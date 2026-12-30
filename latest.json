@@ -1,7 +1,7 @@
 {
- "version_code": 22,
- "version_name": "1.1.9",
- "notes": "Grades now look like the real paper, and the teacher can make holes that take points off. Conversation videos can be shown as a cartoon, and the words move at natural speed.",
- "sha256": "582166ca5b8875d60d7134bcb8f3ab80024d4bce24039533772f83b4d99790f2",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.9.apk"
+ "version_code": 23,
+ "version_name": "1.1.10",
+ "notes": "Updates now keep downloading while you use the app, and go on from where they stopped after a cut.",
+ "sha256": "d9a2d51e6f35209e898e59f821b28e71ec65c7119bed36edb090785174e701f5",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.10.apk"
 }
