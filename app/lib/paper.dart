@@ -152,32 +152,46 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
   late final _stab = AnimationController(vsync: this);
   int _struck = 0;
 
+  /// The deductions whose holes the pen is making now, how many holes, and the wait before, in holes.
+  Set<String> _now = const {};
+  int _count = 0;
+  double _wait = 0;
+
   @override
   void initState() {
     super.initState();
     _stab.addListener(() {
-      final n = (_stab.value * _count + 1 - _hit).floor();
+      final n = (_stab.value * (_count + _wait) - _wait + 1 - _hit).floor();
       if (n > _struck) {
         _struck = n;
         HapticFeedback.heavyImpact();
       }
     });
-    _start();
+    // Each time the paper is opened, the pen makes all of its holes again.
+    if (widget.zoom) _start({...?(widget.lecture['holes'] as Map?)?.keys.cast<String>()}, 500);
   }
 
   @override
   void didUpdateWidget(RecordPaper old) {
     super.didUpdateWidget(old);
-    if (old.fresh != widget.fresh || old.lecture['holes']?[widget.fresh] == null) _start();
+    final fresh = widget.fresh;
+    if (fresh != null && (old.fresh != fresh || old.lecture['holes']?[fresh] == null)) _start({fresh}, 0);
   }
 
-  int get _count => holesFor(widget.lecture['holes']?[widget.fresh]?['points'] as int? ?? 0).length;
-
-  void _start() {
-    if (_count == 0) return;
+  void _start(Set<String> ids, int wait) {
+    final holes = widget.lecture['holes'] as Map? ?? const {};
+    final count = [for (final id in ids) if (holes[id] case final Map h) ...holesIn(h)].length;
+    if (count == 0) return;
+    // Many holes come faster, so nobody waits long.
+    final each = (4000 / count).clamp(260, 850).toDouble();
+    _now = ids;
+    _count = count;
+    _wait = wait / each;
     _struck = 0;
-    _stab.duration = Duration(milliseconds: 850 * _count);
-    _stab.forward(from: 0).then((_) => widget.onDone?.call(), onError: (Object _) {});
+    _stab.duration = Duration(milliseconds: (each * count + wait).round());
+    _stab.forward(from: 0).then((_) {
+      if (_now.contains(widget.fresh)) widget.onDone?.call();
+    }, onError: (Object _) {});
   }
 
   @override
@@ -189,11 +203,12 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
   List<Widget> _holes() {
     final out = <Widget>[], holes = widget.lecture['holes'] as Map? ?? const {};
     Widget? pen;
+    var turn = 0;
     for (final e in holes.entries) {
-      final fresh = e.key == widget.fresh, all = holesIn(e.value as Map);
+      final fresh = _now.contains(e.key), all = holesIn(e.value as Map);
       for (final (i, (at, reach)) in all.indexed) {
         // Until the pen has been there, the paper is whole.
-        final own = fresh ? _stab.value * all.length - i : 1.0;
+        final own = fresh ? _stab.value * (_count + _wait) - _wait - turn++ : 1.0;
         if (own >= _hit) {
           final size = fresh ? Curves.easeOut.transform(((own - _hit) / .14).clamp(0, 1)) * .7 + .3 : 1.0;
           out.add(Positioned.fromRect(rect: Rect.fromCircle(center: at, radius: reach * 1.25), child: Transform.scale(scale: size, child: _Hole(holesFor(e.value['points'] as int)[i], reach, (at.dx * 7919 + at.dy * 104729).round()))));
@@ -430,9 +445,9 @@ class _HoleSheetState extends State<_HoleSheet> {
         const Text('Choose the points to take off this lecture.', style: TextStyle(fontSize: 15, height: 1.4, color: soft)),
         const SizedBox(height: 16),
         GridView.count(
-          crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.12,
+          crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.9,
           children: [
-            for (var n = 5; n <= 60; n += 5)
+            for (var n = 5; n <= 50; n += 5)
               Semantics(
                 button: true, selected: _points == n, label: '$n points', excludeSemantics: true,
                 child: GestureDetector(

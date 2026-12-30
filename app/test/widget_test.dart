@@ -22,6 +22,7 @@ import 'package:the_joker/conversation.dart';
 import 'package:the_joker/paper.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
+import 'package:the_joker/sheet.dart';
 import 'package:the_joker/student.dart';
 import 'package:the_joker/theme.dart';
 import 'package:the_joker/update.dart';
@@ -1014,6 +1015,7 @@ void main() {
       });
       await t.pump();
       if (points == 20) await shot(t, '33-hole-choice');
+      expect((find.text('−50').evaluate().length, find.text('−55').evaluate().length), (1, 0), reason: 'never more than 50 at once');
       await t.tap(find.text('−$points'));
       await t.pump();
       await t.tap(find.text('Take off $points points'));
@@ -1127,6 +1129,26 @@ void main() {
     await settle(t);
     expect(b.sheets['u1_1']!['1']['holes'].keys, isNot(contains(id)));
     expect(holes, findsOneWidget);
+
+    // Opened again: whole at first, then the pen makes the hole once more.
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    Future<void> wait(int ms) async {
+      for (var i = 0; i < ms; i += 50) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await wait(500);
+    expect(holes, findsNothing);
+    expect(find.descendant(of: find.byType(LectureScreen), matching: find.text('35')), findsOneWidget, reason: 'the total does not wait for the pen');
+    await wait(300);
+    await shot(t, '44-pen');
+    await wait(400);
+    expect(holes, findsOneWidget);
+    await shot(t, '45-pen-out');
+    await wait(1000);
 
     // The enlarged paper fills the screen.
     await t.tapAt(t.getRect(find.byType(RecordPaper)).topCenter + const Offset(0, 60));
