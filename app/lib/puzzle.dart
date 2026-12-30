@@ -17,10 +17,10 @@ class Puzzle {
   final List<String> pictures;
 }
 
-/// By level ID and lecture. The first is page 9 of the book. Its letters had no ANGRY and no ATTACK, so spare ones were changed for them.
+/// By level ID and lecture. The first has the words of page 9 of the book, with letters of its own: five words across, five down, five diagonal.
 const _puzzles = {
   (1, 1): Puzzle(
-    ['AFRAIDCRUELB', 'BOTTOMCLEVER', 'FINALLYOWSBC', 'HIDEAGREEARR', 'ARRIVELOTCIV', 'HUNTWBOTTOME', 'CLEVERATTACK', 'MIDDLECRUELN', 'PROMISEANGRY', 'PLEASEDHUNTY'],
+    ['VKCAFRAIDRDR', 'AWMBCRUELFCC', 'TLOOUPOGFYLD', 'TTGTPROMISEU', 'AAKTAWTENSVF', 'CRKOBNLSATEH', 'KRSMUDGELMRB', 'HIWHDMLRLOLF', 'OVGIDPNDYTTM', 'SEMAGREEHIDE'],
     ['Afraid', 'Agree', 'Angry', 'Arrive', 'Attack', 'Bottom', 'Clever', 'Cruel', 'Finally', 'Hide', 'Hunt', 'Lot', 'Middle', 'Pleased', 'Promise'],
     ['Afraid', 'Agree', 'Angry', 'Arrive', 'Attack', 'Bottom', 'Clever', 'Hide', 'Hunt'],
   ),

@@ -1975,16 +1975,17 @@ void main() {
     expect(puzzleOf(1, 2), null);
     // Every word is really there.
     (Cell, Cell) place(String word) {
-      for (var y = 0; y < rows.length; y++) {
-        final x = rows[y].indexOf(word.toUpperCase());
-        if (x >= 0) return (Cell(x, y), Cell(x + word.length - 1, y));
-      }
-      throw StateError('$word is not in the letters');
+      final all = [
+        for (var y = 0; y < rows.length; y++) for (var x = 0; x < 12; x++) for (final (dx, dy) in const [(1, 0), (0, 1), (1, 1), (1, -1), (-1, 0), (0, -1), (-1, -1), (-1, 1)])
+          if (Cell(x + dx * (word.length - 1), y + dy * (word.length - 1)) case final end
+              when end.x >= 0 && end.x < 12 && end.y >= 0 && end.y < rows.length && [for (var i = 0; i < word.length; i++) rows[y + dy * i][x + dx * i]].join() == word.toUpperCase()) (Cell(x, y), end),
+      ];
+      expect(all.length, 1, reason: '$word is there once');
+      return all.single;
     }
     expect({for (final r in rows) r.length}, {12});
-    for (final w in puzzle.words) {
-      place(w);
-    }
+    final ways = [for (final w in puzzle.words) if (place(w) case (final a, final b)) a.y == b.y ? 'across' : a.x == b.x ? 'down' : 'diagonal'];
+    expect([for (final k in ['across', 'down', 'diagonal']) ways.where((w) => w == k).length], [5, 5, 5]);
     await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: LessonScreen(FakeBackend(), level, 2)));
     await settle(t);
     expect(find.text('Puzzle'), findsNothing, reason: 'only in the first lecture');
@@ -2025,7 +2026,8 @@ void main() {
     expect(kept, isEmpty);
     expect(find.text('Drag over the letters to collect a word.'), findsOneWidget);
     // Half a word is no word.
-    g = await drag(const Cell(0, 0), const Cell(3, 0));
+    final (from, to) = place('Finally');
+    g = await drag(from, Cell(from.x + (to.x - from.x) ~/ 2, from.y + (to.y - from.y) ~/ 2));
     await g.up();
     await settle(t);
     expect(kept, isEmpty);
@@ -2038,7 +2040,7 @@ void main() {
     }
     expect(kept.values.single.length, 18);
     final (a, b) = place('Clever');
-    g = await drag(a, Cell(b.x - 1, b.y));
+    g = await drag(a, Cell(b.x - (b.x - a.x).sign, b.y - (b.y - a.y).sign));
     await shot(t, '71-puzzle-collect');
     await g.moveTo(at(b));
     await g.up();

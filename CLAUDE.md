@@ -74,4 +74,4 @@ or draw a card by hand. Sound files are chosen with `Sounds.kt`.
 
 ## Puzzle
 `lib/puzzle.dart`: word searches by (level ID, lecture) in `_puzzles`, pictures in `assets/images/puzzle/<word>.webp`. The card shows only in lectures that have one.
-A test checks that every word is really in the letters: the book's own page missed two. Found words stay on the phone (`saveParts`).
+A test checks that every word is in the letters exactly once, and that a third each is across, down and diagonal (the owner wants all three). Found words stay on the phone (`saveParts`).
