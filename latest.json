@@ -1,7 +1,7 @@
 {
- "version_code": 25,
- "version_name": "1.2.0",
- "notes": "The grades page fits one screen, and grades are written on the paper itself. The pen makes the holes in front of you. Editing a conversation is easier.",
- "sha256": "9204ce4d7f58f5e132b858d2e43339cb568cbf836f6ee3aa335d9b2f58ad6dc6",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.0.apk"
+ "version_code": 27,
+ "version_name": "1.2.2",
+ "notes": "New Performance part in lectures: sing a song together and choose your lines, with a cartoon that follows the words",
+ "sha256": "d80d1e779864cfe46167feac8add908831dfd8cb797ef0e480d544bdfe569f98",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.2.apk"
 }
