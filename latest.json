@@ -1,7 +1,7 @@
 {
- "version_code": 23,
- "version_name": "1.1.10",
- "notes": "Updates now keep downloading while you use the app, and go on from where they stopped after a cut.",
- "sha256": "d9a2d51e6f35209e898e59f821b28e71ec65c7119bed36edb090785174e701f5",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.1.10.apk"
+ "version_code": 25,
+ "version_name": "1.2.0",
+ "notes": "The grades page fits one screen, and grades are written on the paper itself. The pen makes the holes in front of you. Editing a conversation is easier.",
+ "sha256": "9204ce4d7f58f5e132b858d2e43339cb568cbf836f6ee3aa335d9b2f58ad6dc6",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.0.apk"
 }
