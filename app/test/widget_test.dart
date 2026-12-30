@@ -682,17 +682,18 @@ void main() {
     addVideo = (_) async => (path: file.path, size: 1000 * 1024, picture: null, lines: _said);
     await t.tap(find.text('Add video'));
     await settle(t);
-    expect(find.text('Check the words'), findsOneWidget);
+    expect(find.text('Edit conversation'), findsOneWidget);
     await shot(t, '28-check-words');
     await t.tap(find.text('Cartoon'));
     await settle(t);
-    await t.drag(find.byType(ListView).last, const Offset(0, -240));
-    await settle(t);
+    final people = Scrollable.of(t.element(find.byWidgetPredicate((w) => w is LookPicture && w.look == 3 && w.flip))).position;
+    expect(people.maxScrollExtent, 0, reason: 'all of the people tab fits');
     await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 3 && w.flip));
     await settle(t);
     await shot(t, '32-cartoon-edit');
-    await t.drag(find.byType(ListView).last, const Offset(0, -240));
+    await t.tap(find.text('Words'));
     await settle(t);
+    await shot(t, '42-words-tab');
     Future<void> to(Finder f, double dy) async {
       await t.dragUntilVisible(f, find.byType(ListView).last, Offset(0, dy));
       await settle(t);
@@ -705,9 +706,21 @@ void main() {
     }
 
     await type('Hello, Jane.', 'Hello, Jean.', -80);
-    await type('Jane and Chris', 'Jean and Chris', 80);
-    await type('Person 1', 'Jean', -20);
-    await type('Person 2', 'Chris', -20);
+    await t.tap(find.text('People'));
+    await settle(t);
+    for (final (field, text) in [('Title', 'Jean and Chris'), ('First person', 'Jean'), ('Second person', 'Chris')]) {
+      await t.enterText(find.widgetWithText(TextField, field), text);
+      await settle(t);
+    }
+    // With the keyboard there is still room to write.
+    t.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await settle(t);
+    expect(find.byType(SceneStage), findsNothing);
+    t.view.resetViewInsets();
+    await settle(t);
+    await shot(t, '43-people-named');
+    await t.tap(find.text('Words'));
+    await settle(t);
     // The third line has both people in it: cut it, and the second half is the other one's.
     await type("I'm fine. And you? Very well.", "I'm fine. And you?\nVery well.", -80);
     await to(find.widgetWithText(TextField, 'Very well.'), -60);

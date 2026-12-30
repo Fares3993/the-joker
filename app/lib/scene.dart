@@ -470,6 +470,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   late bool _drawn = widget.draft.cartoon != null;
   late final List<int> _people = [...widget.draft.cartoon ?? const [0, 1]];
   late final _player = ScenePlayer(widget.path, this, () => const []);
+  late final _tabs = TabController(length: 2, vsync: this)..addListener(() => setState(() {}));
   double? _part;
   String? _error;
   bool _changed = false;
@@ -483,6 +484,7 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   @override
   void dispose() {
     _player.dispose();
+    _tabs.dispose();
     for (final c in [_title, ..._names, for (final r in _rows) r.$2, ..._old]) {
       c.dispose();
     }
@@ -534,93 +536,113 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
       final leave = !_changed && widget.draft.title.isNotEmpty || await confirm(context, 'Leave without saving?', 'What you did on this page is lost.', 'Leave');
       if (leave && context.mounted) Navigator.pop(context);
     },
-    child: Scaffold(
-      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Check the words', style: title(22))),
+    child: _page(context),
+  );
+
+  Widget _page(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context), typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0, foregroundColor: cream, title: Text('Edit conversation', style: title(22))),
       body: Column(children: [
-        SceneStage(_player, _drawn ? [..._people] : null, () => [for (final r in _rows) r.$1], height: MediaQuery.sizeOf(context).height * .24),
-        Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 18, 16, 24), children: [
-          const Text('Title'),
-          const SizedBox(height: 8),
-          TextField(controller: _title, maxLength: 80, onChanged: (_) => _changed = true, decoration: const InputDecoration(hintText: 'Jane and Chris', counterText: '')),
-          const SizedBox(height: 16),
-          Row(children: [
-            for (final who in [0, 1]) ...[
-              if (who == 1) const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(who == 0 ? 'First person' : 'Second person', style: TextStyle(color: voiceColors[who])),
-                const SizedBox(height: 8),
-                TextField(controller: _names[who], maxLength: 20, onChanged: (_) => setState(() => _changed = true), decoration: InputDecoration(hintText: 'Person ${who + 1}', counterText: '')),
-              ])),
-            ],
-          ]),
-          const SizedBox(height: 22),
-          Text('Picture', style: title(22)),
-          const SizedBox(height: 10),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: false, label: Text('Real video')),
-              ButtonSegment(value: true, label: Text('Cartoon')),
-            ],
-            selected: {_drawn},
-            onSelectionChanged: (v) => setState(() { _changed = true; _drawn = v.first; }),
-          ),
-          if (_drawn) for (final who in [0, 1]) ...[
-            const SizedBox(height: 14),
-            Text('${_name(who)} looks like', style: TextStyle(color: voiceColors[who])),
-            const SizedBox(height: 8),
-            Wrap(spacing: 2, runSpacing: 6, children: [
-              for (var i = 0; i < looks.length; i++)
-                Semantics(
-                  button: true, selected: _people[who] == i, label: '${_name(who)}, look ${i + 1}',
-                  child: GestureDetector(
-                    onTap: () => setState(() { _changed = true; _people[who] = i; }),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 3, color: _people[who] == i ? gold : Colors.transparent)),
-                      child: LookPicture(i, size: 44, flip: who == 1),
-                    ),
-                  ),
-                ),
+        // The keyboard needs the room.
+        if (!typing) SceneStage(_player, _drawn ? [..._people] : null, () => [for (final r in _rows) r.$1], height: min(screen.width * .625, screen.height * .295)),
+        TabBar(
+          controller: _tabs, indicatorColor: gold, indicatorSize: TabBarIndicatorSize.tab, labelColor: gold, unselectedLabelColor: soft, dividerColor: cardLine,
+          labelStyle: const TextStyle(fontFamily: 'Plex', fontSize: 16, fontWeight: FontWeight.w700),
+          onTap: (_) => FocusScope.of(context).unfocus(),
+          tabs: const [Tab(text: 'People'), Tab(text: 'Words')],
+        ),
+        Expanded(child: IndexedStack(index: _tabs.index, sizing: StackFit.expand, children: [_peopleTab(), _wordsTab()])),
+        DecoratedBox(
+          decoration: const BoxDecoration(color: card, border: Border(top: BorderSide(color: cardLine))),
+          child: SafeArea(
+            top: false, minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
+              if (_part != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: LinearProgressIndicator(value: _part, color: gold, backgroundColor: cardLine)),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: _part != null ? null : _save, child: Text(_part != null ? 'Saving, keep the app open' : 'Save for students'))),
             ]),
-          ],
-          const SizedBox(height: 22),
-          Text('Words', style: title(22)),
-          const SizedBox(height: 6),
-          Text(
-            _rows.isEmpty ? 'No English speech was found. Students can still watch the video.'
-                : 'Correct what is wrong. Tap the name to change who says the line. Press Enter inside a line to cut it in two. Empty a line to remove it.',
-            style: const TextStyle(fontSize: 15, height: 1.45, color: soft),
           ),
-          const SizedBox(height: 14),
-          for (final (i, (l, c)) in _rows.indexed)
-            Container(
-              key: ObjectKey(c),
-              margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-              decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: voiceColors[l.who].withValues(alpha: .55))),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: voiceColors[l.who]),
-                    onPressed: () => setState(() { _changed = true; _rows[i] = (l.by(1 - l.who), c); }),
-                    icon: const Icon(Icons.swap_horiz), label: Text(_name(l.who), overflow: TextOverflow.ellipsis),
-                  )),
-                  const SizedBox(width: 8),
-                  IconButton(tooltip: 'Hear this line', icon: Icon(Icons.volume_up_outlined, color: voiceColors[l.who]), onPressed: () => _player.say(l.start, l.end)),
-                ]),
-                TextField(controller: c, maxLines: null, textInputAction: TextInputAction.newline, keyboardType: TextInputType.multiline, onChanged: (t) => _typed(i, t)),
-              ]),
-            ),
-        ])),
-        SafeArea(
-          minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
-            if (_part != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: LinearProgressIndicator(value: _part, color: gold, backgroundColor: cardLine)),
-            SizedBox(width: double.infinity, child: FilledButton(onPressed: _part != null ? null : _save, child: Text(_part != null ? 'Saving, keep the app open' : 'Save for students'))),
-          ]),
         ),
       ]),
+    );
+  }
+
+  Widget _peopleTab() => ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), children: [
+    TextField(controller: _title, maxLength: 80, onChanged: (_) => _changed = true, decoration: const InputDecoration(labelText: 'Title', hintText: 'Jane and Chris', counterText: '')),
+    const SizedBox(height: 12),
+    Row(children: [
+      for (final who in [0, 1]) ...[
+        if (who == 1) const SizedBox(width: 12),
+        Expanded(
+          child: TextField(
+            controller: _names[who], maxLength: 20, onChanged: (_) => setState(() => _changed = true),
+            decoration: InputDecoration(labelText: who == 0 ? 'First person' : 'Second person', labelStyle: TextStyle(color: voiceColors[who]), hintText: 'Person ${who + 1}', counterText: ''),
+          ),
+        ),
+      ],
+    ]),
+    const SizedBox(height: 14),
+    SegmentedButton<bool>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: false, label: Text('Real video')),
+        ButtonSegment(value: true, label: Text('Cartoon')),
+      ],
+      selected: {_drawn},
+      onSelectionChanged: (v) => setState(() { _changed = true; _drawn = v.first; }),
     ),
-  );
+    if (_drawn) for (final who in [0, 1]) ...[
+      const SizedBox(height: 10),
+      Text('${_name(who)} looks like', style: TextStyle(fontSize: 15, color: voiceColors[who])),
+      const SizedBox(height: 4),
+      Row(children: [
+        for (var i = 0; i < looks.length; i++)
+          Expanded(
+            child: Semantics(
+              button: true, selected: _people[who] == i, label: '${_name(who)}, look ${i + 1}',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() { _changed = true; _people[who] = i; }),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 3, color: _people[who] == i ? gold : Colors.transparent)),
+                    child: LookPicture(i, size: 44, flip: who == 1),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    ],
+  ]);
+
+  Widget _wordsTab() => ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), children: [
+    Text(
+      _rows.isEmpty ? 'No English speech was found. Students can still watch the video.'
+          : 'Correct what is wrong. Tap the name to change who says the line. Press Enter inside a line to cut it in two. Empty a line to remove it.',
+      style: const TextStyle(fontSize: 15, height: 1.45, color: soft),
+    ),
+    const SizedBox(height: 14),
+    for (final (i, (l, c)) in _rows.indexed)
+      Container(
+        key: ObjectKey(c),
+        margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+        decoration: BoxDecoration(color: card, borderRadius: BorderRadius.circular(16), border: Border.all(color: voiceColors[l.who].withValues(alpha: .55))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(child: TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: voiceColors[l.who]),
+              onPressed: () => setState(() { _changed = true; _rows[i] = (l.by(1 - l.who), c); }),
+              icon: const Icon(Icons.swap_horiz), label: Text(_name(l.who), overflow: TextOverflow.ellipsis),
+            )),
+            const SizedBox(width: 8),
+            IconButton(tooltip: 'Hear this line', icon: Icon(Icons.volume_up_outlined, color: voiceColors[l.who]), onPressed: () => _player.say(l.start, l.end)),
+          ]),
+          TextField(controller: c, maxLines: null, textInputAction: TextInputAction.newline, keyboardType: TextInputType.multiline, onChanged: (t) => _typed(i, t)),
+        ]),
+      ),
+  ]);
 }
