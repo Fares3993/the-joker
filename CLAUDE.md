@@ -65,3 +65,9 @@ or draw a card by hand. Sound files are chosen with `Sounds.kt`.
 
 ## Lecture page
 `lib/skills.dart`: one card for each part of a lecture (`Skill`), with a drawn picture of what happens in it. A new part needs a name, a line and a picture there.
+
+## Cartoon people
+`looks` in `lib/cartoon.dart`; scenes keep positions in that list, so only add at the end. `flutter test tool/people_sheet.dart` draws all of them in `build/people.png`.
+
+## Lines under a video
+`WholeList` (`lib/whole.dart`): the owner does not want lines cut by the video. A line that no longer fits shrinks away, and the list always stops with a whole line on top.

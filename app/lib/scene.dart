@@ -14,6 +14,7 @@ import 'cartoon.dart';
 import 'places.dart';
 import 'script.dart';
 import 'theme.dart';
+import 'whole.dart';
 
 /// The two people in a scene, and in a song both together.
 const voiceColors = [gold, Color(0xFFD3D9E2), Color(0xFFF0A3B4)];
@@ -287,7 +288,7 @@ class SceneScreen extends StatefulWidget {
 class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin {
   late final lines = [for (final l in widget.scene['lines'] as List) Line.fromMap(l as Map)];
   late final _written = [...lines];
-  late final _keys = [for (final _ in lines) GlobalKey()];
+  final _list = GlobalKey<WholeListState>();
   late final List<String> names = [for (final n in widget.scene['names'] as List) '$n'];
   ScenePlayer? _player;
   String? _error;
@@ -326,8 +327,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
     final p = _player!, i = p.now.$1;
     if (i == _shown || !p.playing || p.clip || i < 0) return;
     _shown = i;
-    final at = _keys[i].currentContext;
-    if (at != null) Scrollable.ensureVisible(at, alignment: .35, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    _list.currentState?.show(i + 1); // after what is written over the lines
   }
 
   @override
@@ -411,17 +411,15 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
             ]))
           : ListenableBuilder(listenable: p, builder: (_, _) => Column(children: [
               SceneStage(p, cartoonOf(widget.scene), _sung, song: widget.song, height: MediaQuery.sizeOf(context).height * .34),
-              Expanded(child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-                child: Column(children: [
-                  if (lines.isNotEmpty && widget.song) _chosen()
-                  else if (lines.isNotEmpty) Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: const Text('Tap a word to hear it again.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
-                  ),
-                  for (final (i, l) in lines.indexed) _line(p, i, l),
-                ]),
-              )),
+              const SizedBox(height: 12),
+              Expanded(child: WholeList(key: _list, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+                if (lines.isNotEmpty && widget.song) _chosen()
+                else if (lines.isNotEmpty) const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text('Tap a word to hear it again.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: soft)),
+                ),
+                for (final (i, l) in lines.indexed) _line(p, i, l),
+              ])),
               _controls(p),
             ])),
     );
@@ -436,7 +434,6 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
     );
     return Padding(
-      key: _keys[i],
       padding: EdgeInsets.only(bottom: 12, left: !widget.song && right ? 30 : 0, right: widget.song || right ? 0 : 30),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -548,6 +545,10 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
   final _old = <TextEditingController>[];
   late bool _drawn = widget.draft.cartoon != null;
   late final List<int> _people = [...widget.draft.cartoon ?? const [0, 1]];
+  static const _lookWidth = 64.0;
+
+  /// The rows of people, each starting where the chosen one can be seen.
+  late final _looks = [for (final p in _people) ScrollController(initialScrollOffset: max(0, (p - 2) * _lookWidth))];
   late final _player = ScenePlayer(widget.path, this, () => const []);
   late final _tabs = TabController(length: 2, vsync: this)..addListener(() => setState(() {}));
   double? _part;
@@ -562,6 +563,9 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
 
   @override
   void dispose() {
+    for (final c in _looks) {
+      c.dispose();
+    }
     _player.dispose();
     _tabs.dispose();
     for (final c in [_title, ..._names, for (final r in _rows) r.$2, ..._old]) {
@@ -696,26 +700,26 @@ class _SceneEditorState extends State<SceneEditor> with TickerProviderStateMixin
       const SizedBox(height: 10),
       Text('${_name(who)} looks like', style: TextStyle(fontSize: 15, color: voiceColors[who])),
       const SizedBox(height: 4),
-      Row(children: [
-        for (var i = 0; i < looks.length; i++)
-          Expanded(
-            child: Semantics(
-              button: true, selected: _people[who] == i, label: '${_name(who)}, look ${i + 1}',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() { _changed = true; _people[who] = i; }),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 3, color: _people[who] == i ? gold : Colors.transparent)),
-                    child: LookPicture(i, size: 44, flip: who == 1),
-                  ),
+      SizedBox(
+        height: 66,
+        child: ListView.builder(
+          controller: _looks[who], scrollDirection: Axis.horizontal, itemExtent: _lookWidth, itemCount: looks.length,
+          itemBuilder: (_, i) => Semantics(
+            button: true, selected: _people[who] == i, label: '${_name(who)}, look ${i + 1}',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() { _changed = true; _people[who] = i; }),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 3, color: _people[who] == i ? gold : Colors.transparent)),
+                  child: RepaintBoundary(child: LookPicture(i, size: 50, flip: who == 1)),
                 ),
               ),
             ),
           ),
-      ]),
+        ),
+      ),
     ],
   ]);
 

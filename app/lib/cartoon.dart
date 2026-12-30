@@ -9,18 +9,18 @@ import 'script.dart';
 
 /// How a cartoon person looks. A scene keeps two numbers from [looks].
 class Look {
-  const Look({required this.skin, required this.hair, required this.style, required this.top, required this.trousers, this.scarf, this.lashes = false, this.stubble = false, this.glasses = false, this.collar = false, this.old = false, this.freckles = false, this.hood = false, this.beard = 0, this.face = 1, this.eyes = 1, this.iris, this.jacket});
+  const Look({required this.skin, required this.hair, required this.style, required this.top, required this.trousers, this.scarf, this.lashes = false, this.stubble = false, this.glasses = false, this.collar = false, this.old = false, this.freckles = false, this.hood = false, this.child = false, this.beard = 0, this.face = 1, this.eyes = 1, this.iris, this.jacket});
   final Color skin, hair, top, trousers;
   final Hair style;
   final Color? scarf;
-  final bool lashes, stubble, glasses, collar, old, freckles, hood;
+  final bool lashes, stubble, glasses, collar, old, freckles, hood, child;
 
   /// How thick the beard is, and how wide the face and how large the eyes are.
   final double beard, face, eyes;
   final Color? iris, jacket;
 }
 
-enum Hair { tied, short, long, curls, covered, side, wavy, messy, fade, bob, pony, none }
+enum Hair { tied, short, long, curls, covered, side, wavy, messy, fade, bob, pony, none, tails }
 
 /// Only add at the end: scenes are saved with these positions.
 const looks = [
@@ -30,6 +30,20 @@ const looks = [
   Look(skin: Color(0xFF8A5638), hair: Color(0xFF1D1614), style: Hair.curls, top: Color(0xFF2F7F6B), trousers: Color(0xFF3B4664), collar: true),
   Look(skin: Color(0xFFF5C9A6), hair: Color(0xFFD39A45), style: Hair.long, top: Color(0xFFE2725B), trousers: Color(0xFF47618C), lashes: true),
   Look(skin: Color(0xFFE3A87F), hair: Color(0xFFB9B7B5), style: Hair.side, top: Color(0xFF55719E), trousers: Color(0xFF55483F), glasses: true, collar: true, old: true),
+  Look(skin: Color(0xFFD9A074), hair: Color(0xFF1E1716), style: Hair.wavy, top: Color(0xFFF1ECE4), trousers: Color(0xFF3C4256), beard: .95, jacket: Color(0xFF5B6B4B)),
+  Look(skin: Color(0xFFF2C6A2), hair: Color(0xFF8FB4CF), style: Hair.covered, top: Color(0xFFF3E6D3), trousers: Color(0xFF6E7E92), lashes: true, jacket: Color(0xFFC9AE8C), iris: Color(0xFF7A5A2E), eyes: 1.08),
+  Look(skin: Color(0xFFF4CBAA), hair: Color(0xFF5A3322), style: Hair.bob, top: Color(0xFFE3AE3C), trousers: Color(0xFF47618C), lashes: true, eyes: 1.12, face: .98),
+  Look(skin: Color(0xFF6E422B), hair: Color(0xFF14100F), style: Hair.fade, top: Color(0xFFD08A2C), trousers: Color(0xFF3B3B45), stubble: true, hood: true, face: 1.03),
+  Look(skin: Color(0xFFF7D2B5), hair: Color(0xFFB4502A), style: Hair.pony, top: Color(0xFFF4EFE8), trousers: Color(0xFF4B4A63), lashes: true, freckles: true, jacket: Color(0xFF4F75A3), iris: Color(0xFF4E8A5C), eyes: 1.08),
+  Look(skin: Color(0xFFE9BB95), hair: Color(0xFFC9C5C3), style: Hair.tied, top: Color(0xFF7A4C86), trousers: Color(0xFF55483F), lashes: true, glasses: true, old: true, eyes: .92),
+  Look(skin: Color(0xFFEDB98F), hair: Color(0xFF6B4326), style: Hair.messy, top: Color(0xFFB8323E), trousers: Color(0xFF3B4664), hood: true, eyes: 1.2, face: .97),
+  Look(skin: Color(0xFFD8A078), hair: Color(0xFF26242C), style: Hair.covered, top: Color(0xFFF4F1EC), trousers: Color(0xFF3B4664), lashes: true, glasses: true, jacket: Color(0xFF2F4468)),
+  Look(skin: Color(0xFFC98F66), hair: Color(0xFF8D8884), style: Hair.none, top: Color(0xFFEFEAE2), trousers: Color(0xFF33343F), beard: 1, old: true, jacket: Color(0xFF3A3F55), collar: true, face: 1.03),
+  // Children.
+  Look(skin: Color(0xFFF3C7A3), hair: Color(0xFF3A241A), style: Hair.short, top: Color(0xFF3F8FC4), trousers: Color(0xFF4A5468), collar: true, child: true),
+  Look(skin: Color(0xFFF6D0B1), hair: Color(0xFF8A5530), style: Hair.tails, top: Color(0xFFE27FA0), trousers: Color(0xFF8C6FB0), lashes: true, child: true),
+  Look(skin: Color(0xFF8F5C3C), hair: Color(0xFF1B1412), style: Hair.curls, top: Color(0xFFE58A34), trousers: Color(0xFF3F5C7A), child: true, hood: true),
+  Look(skin: Color(0xFFDDA57C), hair: Color(0xFF1F1A1C), style: Hair.bob, top: Color(0xFF6FB08A), trousers: Color(0xFF47618C), lashes: true, child: true, collar: true),
 ];
 
 /// The mouth while a word is said, read from its spelling: how far open, and how wide.
@@ -384,6 +398,9 @@ void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wid
   // A raised hand while speaking, moving a little with the words.
   final lift = Curves.easeInOut.transform(talk.clamp(0, 1)), beat = sin(time * 4.3) * 7 * lift;
 
+  c.save();
+  // A child is smaller, on the same seat.
+  if (k.child) c..translate(0, 262)..scale(.76)..translate(0, -262);
   // Lap.
   final lap = Path()..moveTo(-84, 190)..lineTo(110, 186)..quadraticBezierTo(182, 190, 186, 246)..lineTo(186, 330)..lineTo(-92, 330)..close();
   c
@@ -583,26 +600,28 @@ void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wid
     c.drawPath(over, _across(const Rect.fromLTRB(-110, 10, -50, 90), [_dark(s, .24), _dark(s, .04)]));
     _strands(c, over, _dark(s, .16), const [-54, 8, -110, 20, -112, 60, -106, 90], const [-46, 10, -60, 40, -60, 60, -54, 90], n: 6, width: 4, strength: .7);
   }
-  c.restore();
+  c
+    ..restore()
+    ..restore();
 }
 
 void _head(Canvas c, Look k, {required double time, required double open, required double wide, required double talk, required double brow}) {
   final shade = _skinShade(k.skin), deep = _skinDeep(k.skin), glow = _skinLight(k.skin);
   c
     ..save()
-    ..translate(0, -35)
+    ..translate(0, k.child ? -27 : -35)
     ..rotate(sin(time * 1.1) * .014 + sin(time * 3.4) * .03 * talk - .03 * brow)
-    ..scale(.9 * k.face, .9)
+    ..scale(k.child ? 1.2 : .9 * k.face, k.child ? 1.13 : .9)
     ..translate(0, -57);
   // The jaw goes down when the mouth opens.
-  final jaw = 5 * open, wideJaw = k.lashes ? 0.0 : 3.0;
+  final jaw = 5 * open, wideJaw = k.child ? 3.5 : k.lashes ? 0.0 : 3.0, chin = k.child ? -4.0 : 0.0;
   final face = Path()
     ..moveTo(-48, -30)
     ..cubicTo(-50, -86, 52, -94, 55, -36)
     ..cubicTo(56, -28, 53, -22, 54, -13)
     ..cubicTo(60, 0, 57, 14, 51 + wideJaw * .4, 28 + jaw * .4)
-    ..cubicTo(47 + wideJaw, 42 + jaw * .7, 41 + wideJaw, 57 + jaw, 27, 61 + jaw)
-    ..cubicTo(15, 64 + jaw, 3, 62 + jaw, -8 - wideJaw, 54 + jaw)
+    ..cubicTo(47 + wideJaw, 42 + jaw * .7, 41 + wideJaw, 57 + chin + jaw, 27, 61 + chin + jaw)
+    ..cubicTo(15, 64 + chin + jaw, 3, 62 + chin + jaw, -8 - wideJaw, 54 + chin + jaw)
     ..cubicTo(-28 - wideJaw, 42 + jaw * .6, -44, 26, -47, 2)
     ..close();
 
@@ -621,6 +640,20 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
       _strands(c, tail, k.hair, const [-44, -64, -110, -70, -108, 40, -106, 118], const [-40, -42, -74, -30, -60, 50, -92, 118], n: 16);
       back(Path()..moveTo(-52, 6)..cubicTo(-70, -60, -44, -100, 8, -98)..lineTo(10, -20)..lineTo(-34, 22)..close());
       c.drawLine(const Offset(-50, -70), const Offset(-54, -44), _line(const Color(0xFFD9A94E), 7));
+    case Hair.tails:
+      for (final (x, turn) in const [(56.0, -.35), (-58.0, .3)]) {
+        c
+          ..save()
+          ..translate(x, -34)
+          ..rotate(turn);
+        final tail = Path()..moveTo(-5, -6)..cubicTo(-30, 4, -28, 50, -6, 82)..cubicTo(22, 56, 26, 6, 5, -6)..close();
+        back(tail);
+        _strands(c, tail, k.hair, const [-4, -6, -32, 14, -26, 50, -6, 82], const [4, -6, 28, 14, 20, 54, -4, 82], n: 12);
+        c
+          ..drawLine(const Offset(-6, -5), const Offset(6, -5), _line(const Color(0xFFE8475E), 8))
+          ..restore();
+      }
+      back(Path()..moveTo(-52, 6)..cubicTo(-70, -60, -44, -100, 8, -98)..lineTo(10, -20)..lineTo(-34, 22)..close());
     case Hair.bob:
       back(Path()..moveTo(-60, 40)..cubicTo(-84, -40, -56, -108, 12, -106)..cubicTo(68, -104, 72, -50, 66, 10)..quadraticBezierTo(66, 34, 56, 44)..lineTo(-20, 58)..close());
     case Hair.none:
@@ -665,7 +698,7 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
   _soft(c, Offset(20, 74 + jaw), 48, 19, deep.withValues(alpha: .6));
   _soft(c, const Offset(24, -46), 34, 20, glow.withValues(alpha: .6));
   // Cheekbones, and a little blood under them.
-  _soft(c, const Offset(-14, 13), 21, 14, const Color(0xFFD8483F).withValues(alpha: k.lashes ? .27 : .17), -.2);
+  _soft(c, const Offset(-14, 13), 21, 14, const Color(0xFFD8483F).withValues(alpha: k.lashes ? .27 : .17 + (k.child ? .1 : 0)), -.2);
   _soft(c, const Offset(50, 13), 12, 13, const Color(0xFFD8483F).withValues(alpha: k.lashes ? .22 : .14));
   _soft(c, const Offset(-10, 4), 15, 8, glow.withValues(alpha: .5), -.15);
   _soft(c, Offset(25, 53 + jaw), 13, 8, glow.withValues(alpha: .5));
@@ -723,8 +756,8 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
   // Eyes: they meet the other person's, and blink now and then.
   final t = (time * .27 + .4) % 1, shut = t > .965 ? 1 - ((t - .9825).abs() / .0175) : 0.0, eye = 1 - .92 * shut, look = sin(time * .5) * .9;
   const ink = Color(0xFF21130F);
-  final iris = k.iris ?? _light(Color.lerp(k.hair, const Color(0xFF6B4226), .7)!, k.style == Hair.long ? .22 : .06), tall = (k.lashes ? 17.0 : 14.0) * k.eyes;
-  for (final (x, w) in const [(3.0, 26.0), (41.0, 19.0)]) {
+  final iris = k.iris ?? _light(Color.lerp(k.hair, const Color(0xFF6B4226), .7)!, k.style == Hair.long ? .22 : .06), tall = (k.child ? 21.0 : (k.lashes ? 17.0 : 14.0) * k.eyes);
+  for (final (x, w) in [(3.0, k.child ? 28.0 : 26.0), (41.0, k.child ? 21.5 : 19.0)]) {
     final h = w / 2, near = x < 20;
     c
       ..save()
@@ -738,6 +771,9 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
       ..clipPath(white);
     final at = Offset(2.6 + look, -.6);
     c
+      ..translate(at.dx, at.dy)
+      ..scale(k.child ? 1.2 : 1)
+      ..translate(-at.dx, -at.dy)
       ..drawCircle(at, 6.7, _fill(_dark(iris, .55)))
       ..drawCircle(at, 5.9, Paint()..shader = ui.Gradient.radial(at + const Offset(0, 2.4), 7, [_light(iris, .34), iris, _dark(iris, .35)], const [0, .55, 1]))
       ..drawCircle(at, 2.9, _fill(const Color(0xFF0E0807)));
@@ -764,7 +800,7 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
     c.restore();
 
     // Brows, thick at the nose and thin at the end.
-    final up = -28.5 - 4.5 * brow - 1.5 * talk, m = k.lashes ? 2.4 : 3.9, inner = x + (near ? h + .5 : -h + 1.5), outer = x + (near ? -h - 4.0 : h + 1.0);
+    final up = (k.child ? -31.5 : -28.5) - 4.5 * brow - 1.5 * talk, m = k.child ? 2.2 : k.lashes ? 2.4 : 3.9, inner = x + (near ? h + .5 : -h + 1.5), outer = x + (near ? -h - 4.0 : h + 1.0);
     final color = k.style == Hair.covered ? const Color(0xFF3E261D) : _dark(k.hair, k.style == Hair.long ? .35 : .15), peak = inner + (outer - inner) * .62;
     final shape = Path()..moveTo(inner, up - 1.5 - m * .55)..quadraticBezierTo(peak, up - 8 - m * .5, outer, up + 3.5)..quadraticBezierTo(peak, up - 5.5 + m * .6, inner, up - 1.5 + m * .75)..close();
     c.drawPath(shape, _fill(color.withValues(alpha: .82)));
@@ -774,7 +810,9 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
     }
   }
 
-  // Nose: more light and shadow than line.
+  // Nose: more light and shadow than line. A child's is small.
+  c.save();
+  if (k.child) c..translate(31, 13)..scale(.7, .62)..translate(-31, -11);
   _soft(c, const Offset(23, -2), 6, 17, shade.withValues(alpha: .5), -.16);
   _soft(c, const Offset(31, -4), 4.5, 16, glow.withValues(alpha: .75), -.2);
   _soft(c, const Offset(30, 20), 15, 6, deep.withValues(alpha: .45));
@@ -785,6 +823,7 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
     ..drawPath(Path()..moveTo(24, 15.6)..quadraticBezierTo(27, 12.8, 30, 15.8)..quadraticBezierTo(27, 17, 24, 15.6)..close(), _fill(deep))
     ..drawPath(Path()..moveTo(34.5, 15.6)..quadraticBezierTo(37, 13.4, 39, 14.8)..quadraticBezierTo(37, 16.6, 34.5, 15.6)..close(), _fill(deep));
 
+  c.restore();
   if (k.beard > 0) {
     final tache = Path()..moveTo(28, 24)..cubicTo(16, 21, 9, 28, 6, 40)..cubicTo(14, 33, 22, 31, 28, 31)..cubicTo(35, 31, 42, 33, 47, 39)..cubicTo(47, 28, 40, 21, 28, 24)..close();
     c.drawPath(tache, _fill(_dark(k.hair, .1).withValues(alpha: .85 * k.beard)));
@@ -792,11 +831,11 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
   }
 
   // Mouth.
-  final half = 9.5 + 7.5 * wide, gap = open < .07 ? 0.0 : 16 * open, smile = 2.0 + 2.4 * (1 - open) * wide;
-  final lip = Color.lerp(k.skin, k.lashes ? const Color(0xFFAE2F40) : const Color(0xFF9C4A42), k.lashes ? .62 : .42)!, lipDark = Color.lerp(lip, const Color(0xFF4A1016), .32)!;
+  final half = (k.child ? .86 : 1) * (9.5 + 7.5 * wide), gap = open < .07 ? 0.0 : 16 * open, smile = 2.0 + 2.4 * (1 - open) * wide;
+  final lip = Color.lerp(k.skin, k.lashes ? const Color(0xFFAE2F40) : const Color(0xFF9C4A42), k.child ? .3 : k.lashes ? .62 : .42)!, lipDark = Color.lerp(lip, const Color(0xFF4A1016), .32)!;
   c
     ..save()
-    ..translate(27, 36);
+    ..translate(27, k.child ? 34 : 36);
   _soft(c, Offset(0, 14 + gap), 13, 4.5, deep.withValues(alpha: .42));
   final left = Offset(-half, -smile), right = Offset(half - 2.5, -smile - .4);
   final top = Path()..moveTo(left.dx, left.dy)..quadraticBezierTo(-half * .35, -5.6, -1.6, -5.4)..quadraticBezierTo(.8, -4, 3.2, -5.6)..quadraticBezierTo(half * .5, -5, right.dx, right.dy)..quadraticBezierTo(1, 2.4 - gap * .16, left.dx, left.dy)..close();
@@ -893,7 +932,7 @@ void _head(Canvas c, Look k, {required double time, required double open, requir
         Path()..moveTo(-28, 58)..cubicTo(-50, 62, -62, 48, -62, 20)..cubicTo(-70, -60, -44, -107, 12, -107)..cubicTo(60, -105, 72, -56, 62, 6)..cubicTo(60, -16, 58, -26, 54, -34)..cubicTo(36, -30, 10, -34, -14, -36)..cubicTo(-34, -30, -38, 0, -36, 24)..cubicTo(-34, 40, -30, 50, -28, 58)..close(),
         const [10, -104, -60, -110, -74, -20, -44, 60], const [12, -104, 60, -100, 66, -60, 56, -30], n: 40,
       );
-    case Hair.pony:
+    case Hair.pony || Hair.tails:
       front(
         Path()..moveTo(-48, 0)..cubicTo(-62, -68, -30, -102, 16, -99)..cubicTo(50, -95, 62, -64, 57, -24)..cubicTo(50, -50, 38, -62, 20, -74)..cubicTo(-10, -66, -38, -44, -43, 14)..cubicTo(-46, 12, -48, 8, -48, 0)..close(),
         const [54, -34, 44, -110, -20, -110, -58, -56], const [20, -74, -10, -72, -36, -50, -45, 10],
@@ -951,6 +990,7 @@ class _LookPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawPaint(_fill(const Color(0xFFBFE0E4)));
     canvas..translate(size.width / 2, size.height * .8)..scale((flip ? -1 : 1) * size.width / 260, size.width / 260);
+    if (looks[look % looks.length].child) canvas..scale(1.1)..translate(0, -48);
     paintPerson(canvas, looks[look % looks.length]);
   }
 

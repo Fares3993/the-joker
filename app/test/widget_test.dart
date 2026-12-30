@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
+import 'package:the_joker/whole.dart';
 import 'package:the_joker/digits.dart';
 import 'package:the_joker/joker.dart';
 import 'package:the_joker/picture.dart';
@@ -754,7 +755,7 @@ void main() {
     await shot(t, '28-check-words');
     await t.tap(find.text('Cartoon'));
     await settle(t);
-    final people = Scrollable.of(t.element(find.byWidgetPredicate((w) => w is LookPicture && w.look == 3 && w.flip))).position;
+    final people = Scrollable.of(t.element(find.text('Person 2 looks like'))).position;
     expect(people.maxScrollExtent, 0, reason: 'all of the people tab fits');
     await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 3 && w.flip));
     await settle(t);
@@ -1724,6 +1725,18 @@ void main() {
     await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 2 && w.flip));
     await settle(t);
     await shot(t, '44-song-people');
+    // Everyone else is further along the row, children last.
+    final row = find.byWidgetPredicate((w) => w is ListView && w.scrollDirection == Axis.horizontal).last;
+    await t.drag(row, const Offset(-2000, 0));
+    await settle(t);
+    await shot(t, '61-children');
+    await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == looks.length - 1 && w.flip));
+    await settle(t);
+    await shot(t, '62-child-sings');
+    await t.drag(row, const Offset(2000, 0));
+    await settle(t);
+    await t.tap(find.byWidgetPredicate((w) => w is LookPicture && w.look == 2 && w.flip));
+    await settle(t);
     await t.tap(find.text('Words'));
     await settle(t);
     await t.tap(find.text('Paste the right lyrics'));
@@ -1849,6 +1862,37 @@ void main() {
     expect('${of([50, 80, 80, 20, 50, 50, 5])}', '${[(1, [80, 80]), (2, [50, 50, 50]), (3, [20]), (4, [5])]}');
     expect(of([]), isEmpty);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 111].map(placeText), ['1st place', '2nd place', '3rd place', '4th place', '11th place', '12th place', '13th place', '21st place', '22nd place', '111th place']);
+  });
+
+  testWidgets('lines are never cut by the video over them', (t) async {
+    final list = GlobalKey<WholeListState>();
+    await t.pumpWidget(MaterialApp(home: Column(children: [
+      const SizedBox(height: 100),
+      SizedBox(height: 250, child: WholeList(key: list, children: [
+        for (var i = 0; i < 9; i++) GestureDetector(key: ValueKey(i), onTap: () {}, child: Container(height: 100, color: Colors.white, child: Text('line $i'))),
+      ])),
+    ])));
+    final scroll = Scrollable.of(t.element(find.text('line 0'))).position;
+    double top(int i) => t.getTopLeft(find.byKey(ValueKey(i))).dy;
+    // Stopped in the middle of a line: that line, or the next, moves to the top.
+    await t.drag(find.byType(WholeList), const Offset(0, -150));
+    await t.pumpAndSettle();
+    expect(scroll.pixels % 100, 0);
+    final first = scroll.pixels ~/ 100;
+    expect(top(first), 100);
+    // While it moves, what no longer fits is drawn smaller, inside the list, and cannot be tapped.
+    scroll.jumpTo(scroll.pixels + 30);
+    await t.pump(Duration.zero);
+    list.currentState!.show(5);
+    await t.pumpAndSettle();
+    expect(top(5), 100);
+    expect(find.byKey(const ValueKey(5)).hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey(7)).hitTestable(), findsNothing, reason: 'only half of it fits');
+    list.currentState!.show(8);
+    await t.pumpAndSettle();
+    expect(scroll.pixels, scroll.maxScrollExtent);
+    expect(find.byKey(const ValueKey(8)).hitTestable(), findsOneWidget);
+    expect(t.takeException(), null);
   });
 
   testWidgets('the lecture page fits a small phone with large writing', (t) async {
