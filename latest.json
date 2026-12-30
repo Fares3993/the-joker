@@ -1,7 +1,7 @@
 {
- "version_code": 29,
- "version_name": "1.2.4",
- "notes": "Honor board with the top three students. Adding a song no longer closes the app. Holes without points.",
- "sha256": "5361ad5fb2f032343c940380dc41d03b488b129ae2821228bbe39aeb6b92e261",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.4.apk"
+ "version_code": 31,
+ "version_name": "1.2.6",
+ "notes": "New in every lecture: The Joker, tap a card and hear it. In songs, students choose their own lines.",
+ "sha256": "23a4e3ca08bc9bed85df4bbcfc3f46146c426500d024b1ee19b86c73b756617f",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.6.apk"
 }
