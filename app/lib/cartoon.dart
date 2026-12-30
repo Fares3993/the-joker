@@ -337,228 +337,494 @@ class _ScenePainter extends CustomPainter {
   bool shouldRepaint(_ScenePainter old) => old.people != people || old.song != song;
 }
 
+/// Light or shadow with no edge. Much cheaper than a blur, so it can be drawn for every frame.
+void _soft(Canvas c, Offset at, double rx, double ry, Color color, [double turn = 0]) {
+  c
+    ..save()
+    ..translate(at.dx, at.dy)
+    ..rotate(turn)
+    ..scale(rx, ry)
+    ..drawCircle(Offset.zero, 1, Paint()..shader = ui.Gradient.radial(Offset.zero, 1, [color, color.withValues(alpha: color.a * .6), color.withValues(alpha: 0)], const [0, .45, 1]))
+    ..restore();
+}
+
+Paint _across(Rect r, List<Color> colors, [List<double>? stops]) => Paint()..shader = ui.Gradient.linear(r.centerLeft, r.centerRight, colors, stops);
+
+Color _skinShade(Color skin) => Color.lerp(skin, const Color(0xFF6A2418), .3)!;
+Color _skinDeep(Color skin) => Color.lerp(skin, const Color(0xFF4A150F), .55)!;
+Color _skinLight(Color skin) => Color.lerp(skin, const Color(0xFFFFEBD6), .42)!;
+
+/// Fine lines that flow from curve [a] to curve [b] (four points each) inside [shape]: hair, or folds when [width] is large.
+void _strands(Canvas c, Path shape, Color color, List<double> a, List<double> b, {int n = 18, double width = 1.7, double strength = 1}) {
+  final light = _light(color, .24), dark = _dark(color, .38);
+  // All of one tone in one stroke: this is drawn sixty times a second.
+  final tones = [Path(), Path()];
+  for (var i = 0; i < n; i++) {
+    final t = (i + .5) / n, p = [for (var j = 0; j < 8; j++) a[j] + (b[j] - a[j]) * t];
+    // Never two the same, but always the same ones: a picture that trembles is not hair.
+    final wave = sin(i * 12.9898) * 2.2;
+    tones[i % 2]..moveTo(p[0], p[1])..cubicTo(p[2] + wave, p[3] + wave, p[4] - wave, p[5] + wave, p[6], p[7]);
+  }
+  c
+    ..save()
+    ..clipPath(shape)
+    ..drawPath(tones[1], _line(dark.withValues(alpha: .4 * strength), width * 1.15))
+    ..drawPath(tones[0], _line(light.withValues(alpha: .34 * strength), width * .95))
+    ..restore();
+}
+
 /// A person sitting and looking to the right, the middle of the collar at the origin.
 void paintPerson(Canvas c, Look k, {double time = 0, double open = 0, double wide = .5, double talk = 0, double brow = 0, bool mic = false}) {
-  final breath = sin(time * 1.7) * 1.6, topShade = _dark(k.top, .22), skinShade = _dark(k.skin, .17), hairShade = _light(k.hair, .1);
+  final breath = sin(time * 1.7) * 1.6, topShade = _dark(k.top, .3), topLight = _light(k.top, .13);
+  final skinShade = _skinShade(k.skin), skinDeep = _skinDeep(k.skin), skinLight = _skinLight(k.skin);
   // A raised hand while speaking, moving a little with the words.
   final lift = Curves.easeInOut.transform(talk.clamp(0, 1)), beat = sin(time * 4.3) * 7 * lift;
 
   // Lap.
-  c.drawPath(Path()..moveTo(-84, 190)..lineTo(110, 186)..quadraticBezierTo(182, 190, 186, 246)..lineTo(186, 330)..lineTo(-92, 330)..close(), _fill(k.trousers));
-  c.drawPath(Path()..moveTo(-70, 250)..quadraticBezierTo(60, 226, 150, 252)..quadraticBezierTo(166, 280, 164, 330)..lineTo(-90, 330)..close(), _fill(_dark(k.trousers, .16)));
+  final lap = Path()..moveTo(-84, 190)..lineTo(110, 186)..quadraticBezierTo(182, 190, 186, 246)..lineTo(186, 330)..lineTo(-92, 330)..close();
+  c
+    ..drawPath(lap, Paint()..shader = ui.Gradient.linear(const Offset(0, 186), const Offset(0, 330), [_light(k.trousers, .06), _dark(k.trousers, .3)]))
+    ..save()
+    ..clipPath(lap);
+  _soft(c, const Offset(20, 200), 110, 26, _dark(k.trousers, .55).withValues(alpha: .6));
+  _soft(c, const Offset(120, 222), 60, 24, _light(k.trousers, .3).withValues(alpha: .4), .3);
+  c.drawPath(Path()..moveTo(-70, 262)..quadraticBezierTo(60, 236, 168, 262), _line(_dark(k.trousers, .4).withValues(alpha: .7), 3));
+  c.restore();
+
+  void finger(Offset from, Offset to, double w) {
+    c
+      ..drawLine(from, to, _line(skinDeep.withValues(alpha: .55), w + 1.6))
+      ..drawLine(from, to, _line(Color.lerp(k.skin, skinShade, .25)!, w))
+      ..drawLine(from + const Offset(0, -1), to + const Offset(-1, -1), _line(Color.lerp(k.skin, skinLight, .35)!, w * .45));
+    final d = to - from;
+    // The nail.
+    c.drawLine(to - d / d.distance * 1.5, to + d / d.distance * 1.6, _line(_light(k.skin, .35).withValues(alpha: .7), w * .42));
+  }
 
   void hand(Offset at, double turn, {bool spread = false}) {
-    c.save();
-    c..translate(at.dx, at.dy)..rotate(turn);
-    final p = _line(k.skin, 10.5);
+    c
+      ..save()
+      ..translate(at.dx, at.dy)
+      ..rotate(turn);
+    final palm = Rect.fromCenter(center: const Offset(-1, 0), width: 32, height: 27);
     if (spread) {
-      for (final (a, l) in const [(-.42, 38.0), (-.13, 43.0), (.16, 41.0), (.46, 33.0)]) {
-        c.drawLine(Offset.zero, Offset.fromDirection(a, l), p);
+      for (final (a, l) in const [(.46, 32.0), (.17, 40.0), (-.11, 42.0), (-.39, 37.0)]) {
+        final root = Offset.fromDirection(a * 1.5, 11);
+        finger(root, root + Offset.fromDirection(a, l - 11), 8.2);
       }
-      c.drawLine(const Offset(-4, -4), const Offset(9, -30), p);
+      c.drawOval(palm, Paint()..shader = ui.Gradient.radial(const Offset(2, -4), 20, [Color.lerp(k.skin, skinLight, .4)!, k.skin, Color.lerp(k.skin, skinShade, .6)!], const [0, .55, 1]));
+      finger(const Offset(-5, -7), const Offset(8, -27), 8.6);
+      _soft(c, const Offset(-3, -5), 9, 9, k.skin);
+      c.drawPath(Path()..moveTo(8, -8)..quadraticBezierTo(-2, -2, -4, 10), _line(skinShade.withValues(alpha: .6), 1.5));
     } else {
-      for (final y in const [-9.0, -3.0, 3.0, 9.0]) {
-        c.drawLine(Offset(4, y), Offset(23 - y.abs() * .3, y), p);
+      for (final y in const [9.0, 3.2, -2.8, -8.6]) {
+        finger(Offset(5, y), Offset(22 - y.abs() * .3, y + 1), 6.6);
       }
-      for (final y in const [-6.0, 0.0, 6.0]) {
-        c.drawLine(Offset(12, y), Offset(23, y), _line(skinShade, 1.6));
+      c.drawOval(palm, Paint()..shader = ui.Gradient.radial(const Offset(0, -5), 21, [Color.lerp(k.skin, skinLight, .45)!, k.skin, Color.lerp(k.skin, skinShade, .7)!], const [0, .55, 1]));
+      for (final y in const [-7.0, -1.0, 5.0]) {
+        _soft(c, Offset(8, y), 3.4, 2.6, skinShade.withValues(alpha: .55));
       }
     }
-    c.drawOval(Rect.fromCenter(center: const Offset(-1, 0), width: 31, height: 29), _fill(k.skin));
     c.restore();
   }
 
   void arm(Offset shoulder, Offset elbow, Offset wrist, Color color, {bool spread = false}) {
-    final d = wrist - elbow;
-    hand(wrist + d / d.distance * (spread ? 22 : 15), d.direction, spread: spread);
-    final p = Path()..moveTo(shoulder.dx, shoulder.dy)..quadraticBezierTo(elbow.dx - 4, elbow.dy - 34, elbow.dx, elbow.dy)..lineTo(wrist.dx, wrist.dy);
-    c.drawPath(p, _line(color, 40));
-    c.drawLine(wrist - d / d.distance * 2, wrist, _line(_dark(color, .2), 34));
-    c.drawLine(wrist - d / d.distance * 9, wrist - d / d.distance * 9, _line(color, 39));
+    final d = wrist - elbow, u = d / d.distance;
+    hand(wrist + u * (spread ? 20 : 14), d.direction, spread: spread);
+    // Round like a sleeve: from dark at the edge to light along the top.
+    final inner = Path()..moveTo(shoulder.dx, shoulder.dy)..quadraticBezierTo(elbow.dx - 4, elbow.dy - 34, elbow.dx, elbow.dy)..lineTo(wrist.dx - u.dx * 18, wrist.dy - u.dy * 18);
+    for (final (w, by, tone) in [(41.0, 0.0, _dark(color, .34)), (37.0, .6, _dark(color, .24)), (32.0, 1.4, _dark(color, .13)), (26.0, 2.2, _dark(color, .04)), (18.0, 3.0, _light(color, .05)), (9.0, 3.8, _light(color, .1))]) {
+      // At the shoulder it melts into the body.
+      c.drawPath(inner.shift(Offset(by, -by)), _line(tone, w)..shader = ui.Gradient.linear(shoulder + const Offset(0, -14), shoulder + const Offset(0, 62), [_dark(color, .1), tone]));
+    }
+    // Folds inside the elbow, and the cuff.
+    final side = Offset(-u.dy, u.dx);
+    for (final (along, w) in const [(4.0, 2.6), (15.0, 2.0)]) {
+      final m = elbow + u * along;
+      c.drawPath(Path()..moveTo(m.dx - side.dx * 15, m.dy - side.dy * 15)..quadraticBezierTo(m.dx + u.dx * 7, m.dy + u.dy * 7, m.dx + side.dx * 8, m.dy + side.dy * 8), _line(_dark(color, .42).withValues(alpha: .55), w));
+    }
+    final cuff = wrist - u * 3;
+    c.drawLine(cuff - side * 17, cuff + side * 17, _line(_dark(color, .42), 6)..strokeCap = StrokeCap.butt);
+    c.drawLine(cuff - u * 5 - side * 18, cuff - u * 5 + side * 18, _line(_light(color, .1), 4)..strokeCap = StrokeCap.butt);
   }
 
   c.save();
   c.translate(0, breath);
   // The far arm.
-  arm(const Offset(66, 58), Offset.lerp(const Offset(94, 168), const Offset(100, 158), lift)!, Offset.lerp(const Offset(70, 214), const Offset(142, 92), lift)! + Offset(0, beat), topShade, spread: lift > .4);
+  arm(const Offset(66, 58), Offset.lerp(const Offset(94, 168), const Offset(100, 158), lift)!, Offset.lerp(const Offset(70, 214), const Offset(142, 92), lift)! + Offset(0, beat), _dark(k.top, .12), spread: lift > .4);
 
   if (k.style == Hair.long) {
-    c.drawPath(Path()..moveTo(-52, -140)..cubicTo(-104, -80, -84, 10, -96, 66)..quadraticBezierTo(-40, 92, 34, 58)..lineTo(30, -90)..close(), _fill(_dark(k.hair, .18)));
+    final back = Path()..moveTo(-46, -140)..cubicTo(-96, -80, -78, 10, -88, 62)..quadraticBezierTo(-40, 88, 32, 56)..lineTo(30, -90)..close();
+    c.drawPath(back, Paint()..shader = ui.Gradient.linear(const Offset(0, -140), const Offset(0, 70), [_dark(k.hair, .4), _dark(k.hair, .12)]));
+    _strands(c, back, k.hair, const [-60, -130, -96, -60, -76, 10, -90, 70], const [10, -120, 0, -60, 20, 0, 24, 70], n: 26, width: 2);
   }
   // Body.
-  final body = Path()..moveTo(-32, -6)..cubicTo(-60, 10, -92, 14, -98, 58)..cubicTo(-100, 110, -84, 160, -88, 222)..lineTo(84, 222)..cubicTo(84, 160, 98, 100, 88, 54)..cubicTo(82, 16, 56, 8, 30, -6)..close();
-  c.drawPath(body, _fill(k.top));
-  c.save();
-  c.clipPath(body);
-  c.drawPath(Path()..moveTo(-110, 20)..cubicTo(-60, 60, -62, 150, -40, 230)..lineTo(-120, 230)..close(), _fill(topShade));
-  c.drawPath(Path()..moveTo(-20, 226)..quadraticBezierTo(20, 196, 78, 204), _line(topShade, 3));
-  c.drawPath(Path()..moveTo(36, 128)..quadraticBezierTo(58, 134, 78, 122), _line(topShade, 3));
+  final body = Path()..moveTo(-30, -6)..cubicTo(-54, 12, -92, 14, -98, 58)..cubicTo(-100, 110, -84, 160, -88, 222)..lineTo(84, 222)..cubicTo(84, 160, 98, 100, 88, 54)..cubicTo(82, 16, 52, 10, 28, -6)..close();
+  c.drawPath(body, _across(const Rect.fromLTRB(-98, 0, 92, 222), [topShade, k.top, topLight, _dark(k.top, .1)], const [0, .4, .72, 1]));
+  c
+    ..save()
+    ..clipPath(body);
+  _soft(c, const Offset(-6, 226), 110, 60, _dark(k.top, .5).withValues(alpha: .6));
+  _soft(c, const Offset(0, 2), 56, 30, _dark(k.top, .55).withValues(alpha: .7));
+  _soft(c, const Offset(44, 72), 34, 46, _light(k.top, .3).withValues(alpha: .18), -.2);
+  _soft(c, const Offset(-66, 96), 26, 80, _dark(k.top, .5).withValues(alpha: .45));
+  for (final (x, y, to, bend, w) in const [(82.0, 150.0, 34.0, 26.0, 5.0), (80.0, 184.0, -8.0, 16.0, 5.0), (-62.0, 176.0, -14.0, 24.0, 5.0)]) {
+    c
+      ..drawPath(Path()..moveTo(x, y)..quadraticBezierTo((x + to) / 2, y + bend, to, y + bend * .7), _line(topShade.withValues(alpha: .4), w))
+      ..drawPath(Path()..moveTo(x, y - w)..quadraticBezierTo((x + to) / 2, y + bend - w, to, y + bend * .7 - w), _line(_light(k.top, .25).withValues(alpha: .22), w * .6));
+  }
   c.restore();
 
   // Neck, with the shadow of the chin.
-  final neck = Path()..moveTo(-25, -52)..lineTo(-27, -4)..quadraticBezierTo(2, 24, 29, -4)..lineTo(25, -52)..close();
-  c.drawPath(neck, _fill(k.skin));
-  c.save();
-  c.clipPath(neck);
-  c.drawOval(const Rect.fromLTRB(-44, -92, 60, -16), _fill(skinShade));
+  final slim = k.lashes ? 3.0 : 0.0;
+  final neck = Path()..moveTo(-24 + slim, -56)..cubicTo(-22 + slim, -34, -24 + slim, -16, -31, -5)..quadraticBezierTo(2, 26, 30, -5)..cubicTo(23 - slim, -14, 22 - slim, -34, 24 - slim, -56)..close();
+  c.drawPath(neck, _across(const Rect.fromLTRB(-28, -50, 28, 10), [_skinShade(k.skin), k.skin, Color.lerp(k.skin, skinLight, .3)!, Color.lerp(k.skin, skinShade, .5)!], const [0, .45, .75, 1]));
+  c
+    ..save()
+    ..clipPath(neck);
+  _soft(c, const Offset(4, -44), 46, 30, skinDeep.withValues(alpha: .85));
+  c.drawPath(Path()..moveTo(-20, -30)..quadraticBezierTo(-10, -4, 2, 10), _line(skinShade.withValues(alpha: .55), 4));
+  _soft(c, const Offset(4, 9), 7, 6, skinDeep.withValues(alpha: .5));
   c.restore();
   if (k.collar) {
-    c.drawPath(Path()..moveTo(-34, -14)..lineTo(-2, 14)..lineTo(-22, 36)..lineTo(-46, 2)..close(), _fill(_light(k.top, .3)));
-    c.drawPath(Path()..moveTo(34, -14)..lineTo(6, 14)..lineTo(26, 36)..lineTo(46, 2)..close(), _fill(_light(k.top, .3)));
-    c.drawLine(const Offset(3, 18), const Offset(4, 220), _line(topShade, 2.5));
+    final cloth = _light(k.top, .2);
+    for (final s in const [-1.0, 1.0]) {
+      final flap = Path()..moveTo(s * 33, -15)..quadraticBezierTo(s * 16, 6, 2 + s * 3, 15)..lineTo(2 + s * 22, 38)..quadraticBezierTo(s * 40, 22, s * 46, 1)..close();
+      c
+        ..drawPath(flap.shift(const Offset(0, 4)), _fill(_dark(k.top, .5).withValues(alpha: .5)))
+        ..drawPath(flap, _across(flap.getBounds(), s < 0 ? [_dark(cloth, .22), cloth] : [_light(cloth, .1), _dark(cloth, .08)]))
+        ..drawPath(flap, _line(_dark(k.top, .3).withValues(alpha: .6), 1.4));
+    }
+    c
+      ..drawLine(const Offset(4, 20), const Offset(5, 220), _line(topShade, 2.4))
+      ..drawLine(const Offset(12, 34), const Offset(13, 220), _line(_light(k.top, .2).withValues(alpha: .4), 1.4));
     for (final y in const [48.0, 92.0, 136.0]) {
-      c.drawCircle(Offset(4, y), 3.6, _fill(_light(k.top, .5)));
+      c
+        ..drawCircle(Offset(5, y + 1.4), 4, _fill(topShade))
+        ..drawCircle(Offset(5, y), 3.6, _fill(_light(k.top, .55)))
+        ..drawCircle(Offset(5, y), 1.4, _fill(topShade));
     }
   } else if (k.style != Hair.covered) {
-    c.drawPath(Path()..moveTo(-33, -8)..quadraticBezierTo(2, 32, 35, -8), _line(topShade, 8));
+    final band = Path()..moveTo(-33, -8)..quadraticBezierTo(2, 32, 33, -8);
+    c
+      ..drawPath(band.shift(const Offset(0, 4)), _line(_dark(k.top, .5), 7))
+      ..drawPath(band, _line(_dark(k.top, .12), 7))
+      ..drawPath(band.shift(const Offset(0, -2)), _line(_light(k.top, .2).withValues(alpha: .6), 1.6));
   }
   if (k.scarf case final s?) {
     // A shawl over the shoulder nearer to us, falling to the lap.
-    final shawl = Path()..moveTo(-36, -14)..cubicTo(-80, -2, -112, 26, -108, 74)..cubicTo(-70, 122, -30, 164, 4, 214)..lineTo(62, 200)..cubicTo(44, 130, 4, 60, -14, -2)..close();
-    c.drawPath(shawl, _fill(s));
-    c.save();
-    c.clipPath(shawl);
-    for (final (x, w) in const [(-24.0, 4.0), (-2.0, 4.0)]) {
-      c.drawPath(Path()..moveTo(x - 20, 0)..quadraticBezierTo(x - 24, 90, x + 48, 216), _line(_dark(s, .13), w));
-    }
-    c.drawPath(Path()..moveTo(-112, 70)..cubicTo(-74, 118, -34, 160, 2, 214), _line(_dark(s, .2), 9));
-    c.restore();
+    final shawl = Path()..moveTo(-34, -14)..cubicTo(-80, -2, -112, 26, -108, 74)..cubicTo(-70, 122, -30, 164, 4, 214)..lineTo(62, 200)..cubicTo(44, 130, 4, 60, -12, -2)..close();
+    c
+      ..drawPath(shawl.shift(const Offset(6, 5)), _fill(_dark(k.top, .5).withValues(alpha: .5)))
+      ..drawPath(shawl, Paint()..shader = ui.Gradient.linear(const Offset(-90, 110), const Offset(20, 60), [_dark(s, .26), s, _dark(s, .08)], const [0, .55, 1]));
+    _strands(c, shawl, _dark(s, .16), const [-40, -14, -120, 40, -60, 130, 6, 214], const [-14, -4, -4, 50, 40, 130, 60, 204], n: 9, width: 5, strength: .8);
   }
 
-  _head(c, k, time: time, open: open, wide: wide, talk: talk, brow: brow, skinShade: skinShade, hairShade: hairShade);
+  _head(c, k, time: time, open: open, wide: wide, talk: talk, brow: brow);
 
+  final near = k.scarf == null ? _light(k.top, .03) : k.top;
   if (mic) {
     // Up to the mouth to sing, at the chest to wait.
-    final to = Offset.lerp(const Offset(34, 60), const Offset(46, -34), lift)!, from = to + const Offset(-14, 66);
-    c..drawLine(to, from, _line(const Color(0xFF2B2630), 13))..drawLine(to + const Offset(-1, 12), to + const Offset(-3, 18), _line(const Color(0xFFF0C26B), 15))
-      ..drawCircle(to, 15, _fill(const Color(0xFF8D8A96)))..drawCircle(to + const Offset(-4, -5), 5, _fill(const Color(0xFFC9C7D1)));
-    final wrist = from + const Offset(-26, 14);
-    arm(const Offset(-78, 62), Offset.lerp(const Offset(-74, 180), const Offset(-66, 158), lift)!, wrist, k.scarf == null ? _light(k.top, .05) : k.top);
+    final to = Offset.lerp(const Offset(34, 60), const Offset(48, -28), lift)!, from = to + const Offset(-14, 66);
+    c
+      ..drawLine(to, from, _line(const Color(0xFF1D1A22), 13))
+      ..drawLine(to + const Offset(2, 0), from + const Offset(2, 0), _line(const Color(0xFF55505F), 3.5))
+      ..drawLine(to + const Offset(-1, 12), to + const Offset(-3, 18), _line(const Color(0xFFD9A94E), 15))
+      ..drawCircle(to, 15, Paint()..shader = ui.Gradient.radial(to + const Offset(4, -6), 20, const [Color(0xFFE9E7EF), Color(0xFF8D8A96), Color(0xFF45424D)], const [0, .5, 1]));
+    for (var i = -2; i <= 2; i++) {
+      final h = sqrt(196 - i * i * 25);
+      c
+        ..drawLine(to + Offset(i * 5, -h), to + Offset(i * 5, h), _line(const Color(0x55201C28), 1))
+        ..drawLine(to + Offset(-h, i * 5), to + Offset(h, i * 5), _line(const Color(0x55201C28), 1));
+    }
+    arm(const Offset(-78, 62), Offset.lerp(const Offset(-74, 180), const Offset(-66, 158), lift)!, from + const Offset(-26, 14), near);
   } else {
     // The near arm rests on the lap.
-    arm(const Offset(-78, 62), const Offset(-98, 166), const Offset(-18, 212), k.scarf == null ? _light(k.top, .05) : k.top);
+    arm(const Offset(-78, 62), const Offset(-98, 166), const Offset(-18, 212), near);
   }
   if (k.scarf case final s?) {
-    c.drawPath(Path()..moveTo(-52, 14)..cubicTo(-88, 14, -110, 40, -106, 84)..cubicTo(-88, 100, -70, 96, -54, 80)..close(), _fill(s));
+    final over = Path()..moveTo(-50, 8)..cubicTo(-86, 8, -112, 36, -108, 84)..cubicTo(-88, 102, -70, 98, -52, 80)..close();
+    c.drawPath(over, _across(const Rect.fromLTRB(-110, 10, -50, 90), [_dark(s, .24), _dark(s, .04)]));
+    _strands(c, over, _dark(s, .16), const [-54, 8, -110, 20, -112, 60, -106, 90], const [-46, 10, -60, 40, -60, 60, -54, 90], n: 6, width: 4, strength: .7);
   }
   c.restore();
 }
 
-void _head(Canvas c, Look k, {required double time, required double open, required double wide, required double talk, required double brow, required Color skinShade, required Color hairShade}) {
-  c.save();
-  c..translate(0, -44)..rotate(sin(time * 1.1) * .014 + sin(time * 3.4) * .03 * talk - .03 * brow)..translate(0, -56);
-  final face = Path()..moveTo(-50, -30)..cubicTo(-52, -84, 58, -88, 60, -26)..cubicTo(62, 4, 58, 30, 42, 48)..cubicTo(30, 62, 10, 64, -4, 54)..cubicTo(-30, 40, -48, 14, -50, -30)..close();
+void _head(Canvas c, Look k, {required double time, required double open, required double wide, required double talk, required double brow}) {
+  final shade = _skinShade(k.skin), deep = _skinDeep(k.skin), glow = _skinLight(k.skin);
+  c
+    ..save()
+    ..translate(0, -35)
+    ..rotate(sin(time * 1.1) * .014 + sin(time * 3.4) * .03 * talk - .03 * brow)
+    ..scale(.9)
+    ..translate(0, -57);
+  // The jaw goes down when the mouth opens.
+  final jaw = 5 * open, wideJaw = k.lashes ? 0.0 : 3.0;
+  final face = Path()
+    ..moveTo(-48, -30)
+    ..cubicTo(-50, -86, 52, -94, 55, -36)
+    ..cubicTo(56, -28, 53, -22, 54, -13)
+    ..cubicTo(60, 0, 57, 14, 51 + wideJaw * .4, 28 + jaw * .4)
+    ..cubicTo(47 + wideJaw, 42 + jaw * .7, 41 + wideJaw, 57 + jaw, 27, 61 + jaw)
+    ..cubicTo(15, 64 + jaw, 3, 62 + jaw, -8 - wideJaw, 54 + jaw)
+    ..cubicTo(-28 - wideJaw, 42 + jaw * .6, -44, 26, -47, 2)
+    ..close();
 
   // Hair behind the head.
-  final hair = _fill(k.hair), shine = _line(hairShade, 5);
+  final hair = Paint()..shader = ui.Gradient.linear(const Offset(-70, 20), const Offset(40, -100), [_dark(k.hair, .4), k.hair, _light(k.hair, .12)], const [0, .55, 1]);
+  void back(Path p) => c.drawPath(p, hair);
   switch (k.style) {
     case Hair.tied:
-      c.drawCircle(const Offset(-68, -28), 27, hair);
-      c.drawPath(Path()..moveTo(-84, -36)..quadraticBezierTo(-70, -48, -56, -40), _line(hairShade, 3.5));
-      c.drawPath(Path()..moveTo(-58, 6)..cubicTo(-76, -60, -44, -100, 8, -96)..lineTo(10, -20)..lineTo(-34, 22)..close(), hair);
+      final bun = Path()..addOval(Rect.fromCircle(center: const Offset(-66, -32), radius: 25));
+      back(bun);
+      _strands(c, bun, k.hair, const [-44, -44, -60, -66, -96, -50, -90, -24], const [-44, -20, -60, -4, -80, -4, -92, -26], n: 12);
+      back(Path()..moveTo(-52, 6)..cubicTo(-74, -60, -44, -100, 8, -98)..lineTo(10, -20)..lineTo(-34, 22)..close());
     case Hair.short || Hair.side:
-      c.drawPath(Path()..moveTo(-46, 24)..cubicTo(-74, -30, -62, -92, 6, -98)..cubicTo(56, -98, 68, -66, 61, -34)..lineTo(14, -20)..close(), hair);
+      back(Path()..moveTo(-42, 26)..cubicTo(-66, -14, -64, -92, 6, -98)..cubicTo(52, -98, 62, -66, 56, -34)..lineTo(14, -20)..close());
     case Hair.long:
-      c.drawPath(Path()..moveTo(-60, 46)..cubicTo(-88, -40, -60, -108, 12, -106)..cubicTo(72, -104, 74, -50, 66, 0)..lineTo(0, 10)..close(), hair);
+      final behind = Path()..moveTo(-58, 46)..cubicTo(-84, -40, -58, -106, 12, -104)..cubicTo(68, -102, 70, -50, 65, 14)..cubicTo(66, 52, 66, 84, 50, 108)..cubicTo(46, 80, 46, 50, 38, 24)..lineTo(0, 10)..close();
+      back(behind);
+      _strands(c, behind, _dark(k.hair, .2), const [36, -40, 42, 0, 46, 60, 48, 110], const [58, -60, 70, 0, 68, 60, 54, 110], n: 9);
     case Hair.curls:
-      for (final (x, y, r) in const [(-54.0, -8.0, 22.0), (-60.0, -38.0, 25.0), (-46.0, -68.0, 27.0), (-14.0, -88.0, 29.0), (22.0, -90.0, 28.0), (50.0, -68.0, 23.0)]) {
+      for (final (x, y, r) in const [(-50.0, -8.0, 19.0), (-57.0, -38.0, 23.0), (-46.0, -67.0, 25.0), (-16.0, -86.0, 27.0), (18.0, -88.0, 26.0), (44.0, -68.0, 20.0)]) {
         c.drawCircle(Offset(x, y), r, hair);
       }
     case Hair.covered:
-      c.drawPath(Path()..moveTo(-34, 44)..cubicTo(-92, 0, -80, -106, 8, -106)..cubicTo(80, -106, 82, -20, 58, 34)..cubicTo(56, 62, 66, 84, 62, 116)..quadraticBezierTo(0, 156, -76, 112)..cubicTo(-64, 90, -50, 70, -34, 44)..close(), hair);
+      back(Path()..moveTo(-34, 44)..cubicTo(-88, 0, -78, -104, 8, -104)..cubicTo(76, -104, 78, -20, 56, 34)..cubicTo(56, 62, 68, 88, 66, 122)..quadraticBezierTo(0, 164, -80, 118)..cubicTo(-64, 92, -50, 70, -34, 44)..close());
   }
 
   // Ear.
   if (k.style != Hair.covered && k.style != Hair.long) {
-    c.drawOval(Rect.fromCenter(center: const Offset(-44, 0), width: 23, height: 33), _fill(k.skin));
-    c.drawArc(Rect.fromCenter(center: const Offset(-43, 0), width: 10, height: 18), 1.6, 3.4, false, _line(skinShade, 3));
-    if (k.lashes) c.drawCircle(const Offset(-46, 19), 4, _fill(const Color(0xFFF0C067)));
+    final ear = Path()..moveTo(-40, -14)..cubicTo(-52, -22, -60, -8, -54, 4)..cubicTo(-52, 12, -48, 19, -41, 17)..close();
+    c
+      ..drawPath(ear, _across(const Rect.fromLTRB(-58, -20, -38, 18), [Color.lerp(k.skin, shade, .4)!, k.skin]))
+      ..drawPath(Path()..moveTo(-43, -11)..cubicTo(-52, -14, -54, -4, -49, 2)..quadraticBezierTo(-46, 6, -48, 11), _line(shade, 2.4));
+    _soft(c, const Offset(-44, 2), 5, 8, deep.withValues(alpha: .6));
+    if (k.lashes) {
+      c
+        ..drawCircle(const Offset(-47, 20), 3.6, _fill(const Color(0xFFC98E35)))
+        ..drawCircle(const Offset(-46.4, 19), 1.8, _fill(const Color(0xFFFFE9AE)));
+    }
   }
 
-  c.drawPath(face, _fill(k.skin));
-  c.save();
-  c.clipPath(face);
-  c.drawPath(Path()..moveTo(-60, -40)..cubicTo(-34, -10, -30, 34, 8, 68)..lineTo(-60, 70)..close(), _fill(skinShade.withValues(alpha: .55)));
-  final cheek = Color.lerp(k.skin, const Color(0xFFE0554F), .3)!.withValues(alpha: .55);
-  c..drawOval(Rect.fromCenter(center: const Offset(-13, 22), width: 25, height: 15), _fill(cheek))..drawOval(Rect.fromCenter(center: const Offset(50, 22), width: 19, height: 14), _fill(cheek));
+  // The skin: light from in front, shadow towards the ear and under the jaw.
+  c
+    ..drawPath(face, _across(const Rect.fromLTRB(-48, -80, 58, 60), [shade, Color.lerp(k.skin, shade, .28)!, k.skin, Color.lerp(k.skin, glow, .25)!, Color.lerp(k.skin, shade, .35)!], const [0, .24, .5, .8, 1]))
+    ..save()
+    ..clipPath(face);
+  _soft(c, const Offset(-34, 40), 34, 40, deep.withValues(alpha: .5), -.7);
+  _soft(c, Offset(20, 74 + jaw), 48, 19, deep.withValues(alpha: .6));
+  _soft(c, const Offset(24, -46), 34, 20, glow.withValues(alpha: .6));
+  // Cheekbones, and a little blood under them.
+  _soft(c, const Offset(-14, 13), 21, 14, const Color(0xFFD8483F).withValues(alpha: k.lashes ? .27 : .17), -.2);
+  _soft(c, const Offset(50, 13), 12, 13, const Color(0xFFD8483F).withValues(alpha: k.lashes ? .22 : .14));
+  _soft(c, const Offset(-10, 4), 15, 8, glow.withValues(alpha: .5), -.15);
+  _soft(c, Offset(25, 53 + jaw), 13, 8, glow.withValues(alpha: .5));
+  // The hollows of the eyes.
+  _soft(c, const Offset(4, -16), 21, 13, shade.withValues(alpha: .62));
+  _soft(c, const Offset(43, -16), 15, 12, shade.withValues(alpha: .62));
   if (k.stubble) {
-    c.drawPath(Path()..moveTo(-48, 4)..cubicTo(-28, 26, -10, 26, 2, 24)..quadraticBezierTo(22, 17, 46, 24)..lineTo(66, 10)..lineTo(50, 72)..lineTo(-20, 72)..close(), _fill(k.hair.withValues(alpha: .2)));
+    final beard = Path()..moveTo(-50, -4)..cubicTo(-36, 22, -18, 26, 4, 25)..quadraticBezierTo(26, 20, 50, 26)..lineTo(66, 10)..lineTo(54, 76)..lineTo(-24, 76)..close();
+    c.drawPath(beard, Paint()..shader = ui.Gradient.linear(const Offset(0, 8), const Offset(0, 54), [k.hair.withValues(alpha: .05), k.hair.withValues(alpha: .34)]));
+    c
+      ..save()
+      ..clipPath(beard);
+    final short = Path();
+    for (var i = 0; i < 150; i++) {
+      final x = -46 + (i * 37.7) % 102, y = 14 + (i * 23.3) % 52;
+      short..moveTo(x, y)..relativeLineTo(.8, 2.2);
+    }
+    c
+      ..drawPath(short, _line(_dark(k.hair, .3).withValues(alpha: .22), .7))
+      ..restore();
+  }
+  if (k.glasses) {
+    // Some years.
+    final fold = _line(deep.withValues(alpha: .4), 1.5);
+    c
+      ..drawPath(Path()..moveTo(12, 14)..quadraticBezierTo(5, 22, 6, 32), fold)
+      ..drawPath(Path()..moveTo(-6, -54)..quadraticBezierTo(18, -60, 44, -54), fold)
+      ..drawPath(Path()..moveTo(-2, -46)..quadraticBezierTo(20, -51, 42, -46), fold)
+      ..drawPath(Path()..moveTo(-16, -12)..lineTo(-24, -16), fold)
+      ..drawPath(Path()..moveTo(-16, -8)..lineTo(-24, -7), fold);
+  }
+  // What the hair or the scarf throws on the forehead.
+  if (k.style == Hair.covered) {
+    c.drawOval(const Rect.fromLTRB(-36, -64, 60, 62), _line(deep.withValues(alpha: .35), 9));
+  } else {
+    _soft(c, const Offset(8, -72), 56, 22, deep.withValues(alpha: .75));
+    _soft(c, const Offset(-46, -30), 14, 40, deep.withValues(alpha: .5));
   }
   c.restore();
 
   // Eyes: they meet the other person's, and blink now and then.
-  final t = (time * .27 + .4) % 1, shut = t > .965 ? 1 - ((t - .9825).abs() / .0175) : 0.0, eye = 1 - .92 * shut, look = sin(time * .5) * 1.1;
-  for (final (x, w) in const [(1.0, 24.0), (42.0, 20.0)]) {
-    c.save();
-    c..translate(x, -10)..scale(1, eye);
-    final white = Rect.fromCenter(center: Offset.zero, width: w, height: 25);
-    c.drawOval(white, _fill(Colors.white));
-    c..save()..clipPath(Path()..addOval(white));
-    c.drawOval(const Rect.fromLTWH(-20, -20, 40, 13), _fill(const Color(0x24301820)));
-    c..drawCircle(Offset(4 + look, 1), 8.8, _fill(const Color(0xFF5A3522)))..drawCircle(Offset(4.5 + look, 1), 5, _fill(const Color(0xFF1B1012)))..drawCircle(Offset(7 + look, -3), 2.6, _fill(Colors.white));
+  final t = (time * .27 + .4) % 1, shut = t > .965 ? 1 - ((t - .9825).abs() / .0175) : 0.0, eye = 1 - .92 * shut, look = sin(time * .5) * .9;
+  const ink = Color(0xFF21130F);
+  final iris = _light(Color.lerp(k.hair, const Color(0xFF6B4226), .7)!, k.style == Hair.long ? .22 : .06), tall = k.lashes ? 17.0 : 14.0;
+  for (final (x, w) in const [(3.0, 26.0), (41.0, 19.0)]) {
+    final h = w / 2, near = x < 20;
+    c
+      ..save()
+      ..translate(x, -12)
+      ..scale(1, eye);
+    final upper = Path()..moveTo(-h, 2)..cubicTo(-h * .55, -tall * .62, h * .35, -tall * .7, h, near ? .5 : 1.5);
+    final white = Path.from(upper)..cubicTo(h * .45, tall * .46, -h * .4, tall * .5, -h, 2)..close();
+    c
+      ..drawPath(white, _fill(const Color(0xFFF4ECE6)))
+      ..save()
+      ..clipPath(white);
+    final at = Offset(2.6 + look, -.6);
+    c
+      ..drawCircle(at, 6.7, _fill(_dark(iris, .55)))
+      ..drawCircle(at, 5.9, Paint()..shader = ui.Gradient.radial(at + const Offset(0, 2.4), 7, [_light(iris, .34), iris, _dark(iris, .35)], const [0, .55, 1]))
+      ..drawCircle(at, 2.9, _fill(const Color(0xFF0E0807)));
+    // The lid's shadow on the eye, and the light in it.
+    c.drawPath(upper.shift(const Offset(0, 1.4)), _line(const Color(0x55301510), 4));
+    c
+      ..drawCircle(at + const Offset(2.3, -2.4), 1.7, _fill(Colors.white))
+      ..drawCircle(at + const Offset(-2.2, 2.4), .8, _fill(const Color(0x99FFFFFF)));
+    if (near) c.drawCircle(Offset(h - 1.5, 1.2), 2, _fill(const Color(0x88D98A7E)));
     c.restore();
-    c.drawArc(white, pi + .15, pi - .3, false, _line(const Color(0xFF2A1A1C), k.lashes ? 4.4 : 3.2));
+    c
+      ..drawPath(Path()..moveTo(-h + 1, 2.6)..cubicTo(-h * .4, tall * .52, h * .45, tall * .48, h - .5, 1.4), _line(deep.withValues(alpha: k.lashes ? .75 : .5), 1.3))
+      ..drawPath(upper, _line(ink, k.lashes ? 3 : 2.1));
     if (k.lashes) {
-      final side = x < 20 ? -1.0 : 1.0;
-      c.drawLine(Offset(side * (w / 2 - 1), -5), Offset(side * (w / 2 + 6), -11), _line(const Color(0xFF2A1A1C), 3.2));
+      // Lashes at the outer corner.
+      final out = near ? -1.0 : 1.0;
+      for (final (from, len) in const [(1.0, 6.5), (.82, 6.0), (.6, 4.8)]) {
+        final p = Offset(out * h * from, 2 - (1 - from) * tall * .95);
+        c.drawLine(p, p + Offset(out * len * (near ? .85 : .4), -len * .62), _line(ink, 1.4));
+      }
     }
+    // The fold over the lid.
+    c.drawPath(Path()..moveTo(-h - .5, -2.5)..cubicTo(-h * .5, -tall * .62 - 4.6, h * .4, -tall * .7 - 4, h, -3.2), _line(deep.withValues(alpha: .62), 1.6));
     c.restore();
-    final up = -34 - 5 * brow - 1.5 * talk, thick = k.lashes ? 4.4 : 6.6;
-    c.drawPath(Path()..moveTo(x - w / 2, up + 3)..quadraticBezierTo(x + 1, up - 6, x + w / 2 + 1, up + (x < 20 ? 0 : 3)), _line(k.style == Hair.covered ? const Color(0xFF4A2C22) : _dark(k.hair, .1), thick));
-  }
-  if (k.glasses) {
-    final g = _line(const Color(0xFF3A3036), 3.6);
-    c..drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(1, -9), width: 38, height: 35), const Radius.circular(13)), g)..drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(43, -9), width: 32, height: 35), const Radius.circular(13)), g)
-      ..drawLine(const Offset(20, -12), const Offset(27, -12), g)..drawLine(const Offset(-18, -12), const Offset(-42, -8), g);
+
+    // Brows, thick at the nose and thin at the end.
+    final up = -28.5 - 4.5 * brow - 1.5 * talk, m = k.lashes ? 2.4 : 3.9, inner = x + (near ? h + .5 : -h + 1.5), outer = x + (near ? -h - 4.0 : h + 1.0);
+    final color = k.style == Hair.covered ? const Color(0xFF3E261D) : _dark(k.hair, k.style == Hair.long ? .35 : .15), peak = inner + (outer - inner) * .62;
+    final shape = Path()..moveTo(inner, up - 1.5 - m * .55)..quadraticBezierTo(peak, up - 8 - m * .5, outer, up + 3.5)..quadraticBezierTo(peak, up - 5.5 + m * .6, inner, up - 1.5 + m * .75)..close();
+    c.drawPath(shape, _fill(color.withValues(alpha: .82)));
+    for (var i = 0; i < 9; i++) {
+      final s = i / 9, bx = inner + (outer - inner) * s, by = up - 1.5 - 4.6 * sin(pi * min(1, s / 1.2)) + 4 * s * s;
+      c.drawLine(Offset(bx, by + m * .5 * (1 - s)), Offset(bx + (outer - inner).sign * 3.6, by - m * .8 * (1 - s * .6)), _line(color.withValues(alpha: .75), 1.1));
+    }
   }
 
-  // Nose.
-  c.drawPath(Path()..moveTo(26, -6)..quadraticBezierTo(37, 9, 31, 13)..quadraticBezierTo(25, 16, 20, 13), _line(skinShade, 3.6));
+  // Nose: more light and shadow than line.
+  _soft(c, const Offset(23, -2), 6, 17, shade.withValues(alpha: .5), -.16);
+  _soft(c, const Offset(31, -4), 4.5, 16, glow.withValues(alpha: .75), -.2);
+  _soft(c, const Offset(30, 20), 15, 6, deep.withValues(alpha: .45));
+  _soft(c, const Offset(33, 9), 7.5, 6.5, glow.withValues(alpha: .7));
+  c
+    ..drawPath(Path()..moveTo(33, -14)..cubicTo(35, -4, 41, 4, 41.5, 10)..quadraticBezierTo(41, 14.5, 36.5, 15), _line(shade.withValues(alpha: .8), 1.8))
+    ..drawPath(Path()..moveTo(22, 7)..cubicTo(17.5, 9, 18, 16, 23.5, 15.5), _line(deep.withValues(alpha: .6), 1.8))
+    ..drawPath(Path()..moveTo(24, 15.6)..quadraticBezierTo(27, 12.8, 30, 15.8)..quadraticBezierTo(27, 17, 24, 15.6)..close(), _fill(deep))
+    ..drawPath(Path()..moveTo(34.5, 15.6)..quadraticBezierTo(37, 13.4, 39, 14.8)..quadraticBezierTo(37, 16.6, 34.5, 15.6)..close(), _fill(deep));
 
   // Mouth.
-  final half = 9 + 9 * wide, gap = 21 * open, lip = Color.lerp(k.skin, const Color(0xFFA82F3C), k.lashes ? .72 : .42)!;
-  c..save()..translate(22, 32);
-  if (open < .07) {
-    c.drawPath(Path()..moveTo(-half, -1)..quadraticBezierTo(1, 9, half - 1, -3), _line(k.lashes ? lip : _dark(lip, .25), k.lashes ? 4.8 : 3.8));
-  } else {
-    final m = Path()..moveTo(-half, 0)..quadraticBezierTo(0, -4 - gap * .22, half, -1)..quadraticBezierTo(half * .75, gap, 0, gap + 2)..quadraticBezierTo(-half * .85, gap, -half, 0)..close();
-    c.drawPath(m, _fill(const Color(0xFF5B1722)));
-    c..save()..clipPath(m);
-    c..drawRect(Rect.fromLTRB(-half, -10, half, max(1.5, gap * .2)), _fill(Colors.white))..drawOval(Rect.fromCenter(center: Offset(0, gap + 3), width: half * 1.6, height: gap * .9), _fill(const Color(0xFFD9606A)));
-    c.restore();
-    c.drawPath(m, _line(lip, k.lashes ? 4 : 2.6));
+  final half = 9.5 + 7.5 * wide, gap = open < .07 ? 0.0 : 16 * open, smile = 2.0 + 2.4 * (1 - open) * wide;
+  final lip = Color.lerp(k.skin, k.lashes ? const Color(0xFFAE2F40) : const Color(0xFF9C4A42), k.lashes ? .62 : .42)!, lipDark = Color.lerp(lip, const Color(0xFF4A1016), .32)!;
+  c
+    ..save()
+    ..translate(27, 36);
+  _soft(c, Offset(0, 14 + gap), 13, 4.5, deep.withValues(alpha: .42));
+  final left = Offset(-half, -smile), right = Offset(half - 2.5, -smile - .4);
+  final top = Path()..moveTo(left.dx, left.dy)..quadraticBezierTo(-half * .35, -5.6, -1.6, -5.4)..quadraticBezierTo(.8, -4, 3.2, -5.6)..quadraticBezierTo(half * .5, -5, right.dx, right.dy)..quadraticBezierTo(1, 2.4 - gap * .16, left.dx, left.dy)..close();
+  final bottom = Path()..moveTo(left.dx + 1, left.dy + .6)..quadraticBezierTo(-half * .7, gap + 1.4, 1, gap + 1.6)..quadraticBezierTo(half * .7, gap + 1.2, right.dx - .6, right.dy + .6)..quadraticBezierTo(half * .72, gap + 8.6, 1.4, gap + 8.8)..quadraticBezierTo(-half * .72, gap + 8.6, left.dx + 1, left.dy + .6)..close();
+  if (gap > 0) {
+    final m = Path()..moveTo(left.dx, left.dy)..quadraticBezierTo(1, 1 - gap * .16, right.dx, right.dy)..quadraticBezierTo(half * .74, gap + 2.4, 1, gap + 2.8)..quadraticBezierTo(-half * .74, gap + 2.4, left.dx, left.dy)..close();
+    c
+      ..drawPath(m, _fill(const Color(0xFF3A0D13)))
+      ..save()
+      ..clipPath(m)
+      ..drawOval(Rect.fromCenter(center: Offset(0, gap + 3.4), width: half * 1.4, height: gap * .8), _fill(const Color(0xFFB9505A)))
+      ..drawPath(Path()..moveTo(-half * .74, -4)..lineTo(half * .68, -4)..lineTo(half * .6, .4)..quadraticBezierTo(0, 7 + gap * .42, -half * .66, .4)..close(), _fill(const Color(0xFFF3EBE3)))
+      ..restore();
   }
+  c
+    ..drawPath(bottom, Paint()..shader = ui.Gradient.linear(Offset(0, gap), Offset(0, gap + 9), [lip, _light(lip, .1), lipDark], const [0, .45, 1]))
+    ..drawPath(top, _fill(lipDark));
+  _soft(c, Offset(3, gap + 4.6), 6, 1.9, Colors.white.withValues(alpha: k.lashes ? .38 : .2));
+  if (gap == 0) c.drawPath(Path()..moveTo(left.dx - .8, left.dy - .6)..quadraticBezierTo(1, 2.8, right.dx + .6, right.dy - .5), _line(const Color(0xFF4A1016).withValues(alpha: .8), 1.5));
+  _soft(c, left + const Offset(-1.5, 0), 3.4, 3.4, deep.withValues(alpha: .5));
   c.restore();
+  // The groove over the lip.
+  _soft(c, const Offset(28, 25), 2.6, 5, shade.withValues(alpha: .5));
+
+  if (k.glasses) {
+    final g = _line(const Color(0xFF2B2226), 2.6);
+    for (final r in [Rect.fromCenter(center: const Offset(4, -10), width: 36, height: 29), Rect.fromCenter(center: const Offset(43, -10), width: 29, height: 29)]) {
+      final lens = RRect.fromRectAndRadius(r, const Radius.circular(11));
+      c
+        ..drawRRect(lens, Paint()..shader = ui.Gradient.linear(r.topRight, r.bottomLeft, const [Color(0x55FFFFFF), Color(0x10FFFFFF), Color(0x22FFFFFF)], const [0, .4, 1]))
+        ..drawRRect(lens.shift(const Offset(0, 1.6)), _line(deep.withValues(alpha: .35), 2.6))
+        ..drawRRect(lens, g);
+    }
+    c
+      ..drawPath(Path()..moveTo(22, -13)..quadraticBezierTo(25.5, -16, 29, -13), g)
+      ..drawLine(const Offset(-14, -13), const Offset(-44, -9), g);
+  }
 
   // Hair in front.
+  void front(Path p, List<double> a, List<double> b, {int n = 24}) {
+    c.drawPath(p, hair);
+    _strands(c, p, k.hair, a, b, n: n);
+    c
+      ..save()
+      ..clipPath(p);
+    _soft(c, const Offset(8, -88), 40, 9, _light(k.hair, .4).withValues(alpha: .42), -.08);
+    c.restore();
+  }
+
   switch (k.style) {
     case Hair.tied:
-      c.drawPath(Path()..moveTo(-50, -6)..cubicTo(-64, -70, -30, -104, 18, -100)..cubicTo(56, -96, 68, -62, 62, -28)..cubicTo(54, -54, 34, -66, 8, -66)..cubicTo(-22, -64, -44, -42, -50, -6)..close(), hair);
-      c.drawPath(Path()..moveTo(-46, -56)..quadraticBezierTo(-20, -88, 22, -86), shine);
+      front(
+        Path()..moveTo(-48, 0)..cubicTo(-62, -68, -30, -102, 16, -99)..cubicTo(50, -95, 62, -64, 56, -30)..cubicTo(50, -54, 34, -66, 12, -68)..cubicTo(-18, -66, -38, -44, -44, -2)..close(),
+        const [50, -40, 40, -110, -30, -110, -62, -36], const [16, -67, -10, -68, -36, -50, -50, 0],
+      );
     case Hair.short:
-      c.drawPath(Path()..moveTo(-48, 0)..cubicTo(-66, -56, -44, -106, 14, -106)..cubicTo(52, -108, 74, -76, 61, -32)..cubicTo(58, -48, 50, -58, 40, -62)..cubicTo(18, -52, -14, -54, -30, -58)..cubicTo(-36, -44, -36, -26, -40, -8)..close(), hair);
-      c.drawPath(Path()..moveTo(-34, -78)..quadraticBezierTo(0, -98, 36, -86), shine);
-      c.drawPath(Path()..moveTo(-20, -68)..quadraticBezierTo(12, -76, 40, -70), _line(hairShade, 3));
+      front(
+        Path()..moveTo(-45, 4)..cubicTo(-62, -52, -44, -104, 12, -105)..cubicTo(50, -106, 66, -76, 56, -34)..cubicTo(54, -48, 49, -58, 42, -63)..cubicTo(20, -56, -10, -58, -28, -62)..cubicTo(-35, -46, -37, -24, -39, 2)..close(),
+        const [58, -46, 52, -112, -36, -122, -56, -30], const [44, -58, 16, -66, -20, -66, -44, 4],
+      );
     case Hair.side:
-      c.drawPath(Path()..moveTo(-48, 0)..cubicTo(-64, -60, -40, -102, 12, -102)..cubicTo(50, -102, 68, -72, 61, -36)..cubicTo(46, -66, 8, -62, -22, -78)..cubicTo(-38, -52, -36, -28, -40, -8)..close(), hair);
-      c.drawPath(Path()..moveTo(-14, -84)..quadraticBezierTo(18, -78, 48, -72), shine);
+      front(
+        Path()..moveTo(-45, 4)..cubicTo(-60, -58, -40, -101, 10, -101)..cubicTo(46, -101, 62, -72, 56, -38)..cubicTo(44, -66, 10, -64, -20, -78)..cubicTo(-35, -54, -37, -24, -39, 2)..close(),
+        const [-20, -88, 6, -108, 52, -100, 58, -42], const [-20, -78, 4, -66, 36, -66, 54, -44],
+      );
+      _strands(c, Path()..moveTo(-45, 4)..cubicTo(-60, -58, -40, -101, -16, -96)..lineTo(-20, -78)..cubicTo(-35, -54, -37, -24, -39, 2)..close(), k.hair, const [-22, -90, -50, -80, -54, -40, -46, 4], const [-20, -78, -34, -60, -38, -30, -40, 2], n: 8);
     case Hair.long:
-      c.drawPath(Path()..moveTo(-52, 44)..cubicTo(-72, -50, -44, -106, 14, -106)..cubicTo(62, -104, 72, -56, 62, -16)..cubicTo(56, -50, 28, -70, -2, -76)..cubicTo(-34, -52, -40, -10, -34, 42)..close(), hair);
-      c.drawPath(Path()..moveTo(-50, -30)..quadraticBezierTo(-44, -80, 2, -94), shine);
+      front(
+        Path()..moveTo(-66, 132)..cubicTo(-52, 90, -66, 40, -62, -10)..cubicTo(-60, -66, -38, -104, 12, -104)..cubicTo(58, -102, 68, -56, 59, 2)..cubicTo(55, -44, 28, -68, 0, -77)..cubicTo(-32, -54, -44, -10, -38, 36)..cubicTo(-34, 72, -40, 104, -66, 132)..close(),
+        const [0, -98, -76, -90, -64, 40, -68, 134], const [0, -78, -44, -50, -34, 40, -58, 128],
+      );
+      _strands(c, Path()..moveTo(0, -77)..lineTo(2, -104)..cubicTo(58, -104, 68, -56, 57, -12)..cubicTo(53, -48, 28, -68, 0, -77)..close(), k.hair, const [0, -100, 40, -106, 66, -60, 60, -10], const [0, -78, 30, -68, 50, -46, 56, -14], n: 12);
     case Hair.curls:
-      for (final (x, y, r) in const [(-40.0, -46.0, 17.0), (-22.0, -66.0, 20.0), (6.0, -74.0, 21.0), (34.0, -70.0, 19.0), (54.0, -52.0, 14.0)]) {
+      for (final (x, y, r) in const [(-38.0, -44.0, 14.0), (-24.0, -62.0, 17.0), (2.0, -72.0, 18.0), (28.0, -70.0, 16.0), (47.0, -54.0, 11.0)]) {
         c.drawCircle(Offset(x, y), r, hair);
       }
-      for (final (x, y) in const [(-40.0, -74.0), (-8.0, -92.0), (26.0, -90.0)]) {
-        c.drawArc(Rect.fromCircle(center: Offset(x, y), radius: 11), 3.6, 1.9, false, _line(hairShade, 3.5));
+      // Small rings of hair, lighter towards the top.
+      final rings = [Path(), Path()];
+      for (var i = 0; i < 70; i++) {
+        final a = pi * (1.0 + .8 * ((i * .618) % 1)), r = 74 + 24 * ((i * .377) % 1);
+        final p = Offset(-2 + cos(a) * r * .72, -22 + sin(a) * r * .92 + 4);
+        rings[i % 2].addArc(Rect.fromCircle(center: p, radius: 4.2 + i % 3), i * 1.3, 4.2);
       }
+      c
+        ..drawPath(rings[1], _line(_dark(k.hair, .4).withValues(alpha: .55), 1.7))
+        ..drawPath(rings[0], _line(_light(k.hair, .26).withValues(alpha: .5), 1.7));
     case Hair.covered:
       // The scarf frames the face and folds under the chin.
-      c.drawPath(Path()..fillType = PathFillType.evenOdd..addPath(Path()..moveTo(-56, 30)..cubicTo(-80, -40, -54, -104, 10, -104)..cubicTo(72, -102, 78, -30, 58, 36)..quadraticBezierTo(20, 86, -30, 66)..close(), Offset.zero)..addOval(const Rect.fromLTRB(-37, -66, 62, 59)), hair);
-      c.drawPath(Path()..moveTo(-36, 40)..quadraticBezierTo(4, 96, 58, 38)..quadraticBezierTo(62, 76, 56, 102)..quadraticBezierTo(0, 128, -58, 98)..close(), hair);
-      c.drawPath(Path()..moveTo(-44, 62)..quadraticBezierTo(4, 112, 56, 60), _line(hairShade, 4));
-      c.drawPath(Path()..moveTo(-56, 86)..quadraticBezierTo(0, 124, 56, 88), _line(_dark(k.hair, .2), 4));
-      c.drawPath(Path()..moveTo(-52, -40)..quadraticBezierTo(-36, -84, 12, -92), shine);
+      final frame = Path()..fillType = PathFillType.evenOdd..addPath(Path()..moveTo(-54, 30)..cubicTo(-78, -40, -52, -103, 10, -103)..cubicTo(70, -101, 75, -30, 57, 36)..quadraticBezierTo(20, 88, -30, 66)..close(), Offset.zero)..addOval(const Rect.fromLTRB(-36, -66, 58, 62));
+      c.drawPath(frame, hair);
+      _strands(c, frame, k.hair, const [20, -106, -60, -112, -84, -20, -44, 60], const [14, -66, -26, -70, -44, -10, -26, 40], n: 11, width: 3.4, strength: .8);
+      _strands(c, frame, k.hair, const [14, -106, 70, -110, 84, -20, 54, 50], const [16, -66, 50, -64, 64, -10, 50, 40], n: 7, width: 2.6, strength: .7);
+      final wrap = Path()..moveTo(-36, 38)..quadraticBezierTo(8, 98, 55, 36)..quadraticBezierTo(66, 78, 62, 112)..quadraticBezierTo(0, 142, -66, 108)..quadraticBezierTo(-52, 70, -36, 38)..close();
+      c.drawPath(wrap, Paint()..shader = ui.Gradient.linear(const Offset(-60, 90), const Offset(56, 60), [_dark(k.hair, .36), k.hair, _light(k.hair, .1)], const [0, .5, 1]));
+      _strands(c, wrap, k.hair, const [-40, 40, 0, 96, 40, 90, 58, 34], const [-66, 104, -10, 138, 40, 134, 64, 104], n: 9, width: 4.4, strength: .9);
+      _soft(c, const Offset(8, 74), 40, 7, _dark(k.hair, .6).withValues(alpha: .4));
+      c.drawPath(Path()..moveTo(-36, 6)..cubicTo(-36, -44, -14, -66, 11, -66)..cubicTo(40, -66, 58, -40, 57, -2), _line(_light(k.hair, .25).withValues(alpha: .7), 1.8));
   }
   c.restore();
 }
