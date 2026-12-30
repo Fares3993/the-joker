@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,7 @@ import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/student.dart';
 import 'package:the_joker/theme.dart';
+import 'package:the_joker/update.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'fake_backend.dart';
@@ -348,6 +350,129 @@ void main() {
     expect(find.text('Version 1.1.0 is ready'), findsOneWidget);
     expect(t.getTopLeft(find.text('Version 1.1.0 is ready')).dy, lessThan(60), reason: 'bar is at the top');
     await shot(t, '10-optional-update');
+    await end(t);
+  });
+
+  test('an update goes on from where it stopped', () async {
+    final apk = List.generate(1000, (i) => i * 7 % 251), sha = '${sha256.convert(apk)}';
+    final dir = await Directory.systemTemp.createTemp('update');
+    addTearDown(() => dir.delete(recursive: true));
+    final update = {'url': 'https://example.com/a.apk', 'sha256': sha};
+    final asked = <String?>[], installed = <String>[];
+    var plan = <Future<http.StreamedResponse> Function(int from)>[];
+    http.StreamedResponse ok(int from) => http.StreamedResponse(Stream.value(apk.sublist(from)), from == 0 ? 200 : 206, contentLength: apk.length - from);
+    // Sends 300 bytes, then the line is cut.
+    Future<http.StreamedResponse> cut(int from) async {
+      Stream<List<int>> some() async* {
+        yield apk.sublist(from, from + 300);
+        throw http.ClientException('cut');
+      }
+
+      return http.StreamedResponse(some(), from == 0 ? 200 : 206, contentLength: apk.length - from);
+    }
+
+    UpdateDownload phone() => UpdateDownload(
+      folder: () async => dir,
+      pause: const Duration(milliseconds: 1),
+      install: (p) async { installed.add(p); return true; },
+      client: () => MockClient.streaming((r, _) {
+        final range = r.headers['Range'];
+        asked.add(range);
+        return plan.removeAt(0)(range == null ? 0 : int.parse(range.substring(6, range.length - 1)));
+      }),
+    );
+
+    // Two cuts, no internet, and a Wi-Fi sign-in page: nothing is asked for twice.
+    plan = [cut, cut, (_) => throw const SocketException('off'), (_) async => http.StreamedResponse(Stream.value([1]), 200, headers: {'content-type': 'text/html'}), (f) async => ok(f)];
+    final states = <Fetch>{};
+    var d = phone();
+    d.addListener(() => states.add(d.state));
+    await d.begin(update);
+    expect(asked, [null, 'bytes=300-', 'bytes=600-', 'bytes=600-', 'bytes=600-']);
+    expect(states, containsAll([Fetch.running, Fetch.waiting, Fetch.ready]));
+    expect(await File(installed.single).readAsBytes(), apk);
+
+    // Downloaded already: opened again without the internet, also after the app was closed.
+    await d.begin(update);
+    d = phone();
+    await d.resume(update);
+    expect((d.state, installed.length, asked.length), (Fetch.ready, 2, 5), reason: 'nobody asked for the installer yet');
+
+    // The app was closed in the middle: it goes on by itself.
+    await File('${dir.path}/$sha.apk').delete();
+    d = phone();
+    await d.resume(update);
+    expect(d.state, Fetch.idle, reason: 'never started, so not downloaded unasked');
+    await File('${dir.path}/$sha.part').writeAsBytes(apk.sublist(0, 450));
+    asked.clear();
+    plan = [(f) async => ok(f)];
+    await d.resume(update);
+    expect((asked.single, d.state, installed.length), ('bytes=450-', Fetch.ready, 2));
+
+    // A damaged part is thrown away once; a file that is not the published one is never installed.
+    await File('${dir.path}/$sha.apk').delete();
+    await File('${dir.path}/$sha.part').writeAsBytes(List.filled(450, 9));
+    asked.clear();
+    plan = [(f) async => ok(f), (f) async => ok(f)];
+    d = phone();
+    await d.begin(update);
+    expect((asked.length, asked.last, d.state, installed.length), (2, null, Fetch.ready, 3));
+    final other = {...update, 'sha256': 'b' * 64};
+    plan = [(f) async => ok(f), (f) async => ok(f)];
+    await d.begin(other);
+    expect((d.state, installed.length), (Fetch.failed, 3));
+    plan = [(_) async => http.StreamedResponse(const Stream.empty(), 404)];
+    await d.begin(other);
+    expect((d.state, plan.length), (Fetch.failed, 0));
+  });
+
+  testWidgets('tapping outside does not stop an update', (t) async {
+    final bytes = StreamController<List<int>>(), apk = List.filled(1000, 5), installed = <String>[];
+    final dir = Directory.systemTemp.createTempSync('update');
+    final before = UpdateDownload.instance;
+    UpdateDownload.instance = UpdateDownload(
+      folder: () async => dir,
+      install: (p) async { installed.add(p); return true; },
+      client: () => MockClient.streaming((_, _) async => http.StreamedResponse(bytes.stream, 200, contentLength: 1000)),
+    );
+    addTearDown(() { UpdateDownload.instance = before; dir.deleteSync(recursive: true); });
+    // Files are real, so they need real time.
+    Future<void> work() async {
+      for (var i = 0; i < 12; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 8)));
+        await t.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
+    b.update = {'version_code': 2, 'version_name': '1.1.0', 'notes': 'New listening lessons.', 'mandatory': false, 'url': 'https://example.com/a.apk', 'sha256': '${sha256.convert(apk)}'};
+    await start(t, b);
+    await t.tap(find.text('Version 1.1.0 is ready'));
+    await settle(t);
+    await t.tap(find.text('Update').last);
+    await work();
+    bytes.add(apk.sublist(0, 430));
+    await work();
+    expect(find.text('Downloading 43%'), findsOneWidget);
+    await shot(t, '36-update-sheet');
+    await t.tapAt(const Offset(200, 250));
+    await settle(t);
+    expect(find.text('Downloading 43%'), findsNothing);
+    bytes.add(apk.sublist(430, 700));
+    await work();
+    expect(find.text('Downloading 1.1.0'), findsOneWidget);
+    expect(find.text('70%'), findsOneWidget, reason: 'it went on behind the sheet');
+    await shot(t, '37-update-bar');
+    await t.tap(find.text('Downloading 1.1.0'));
+    await settle(t);
+    expect(find.text('Downloading 70%'), findsOneWidget, reason: 'opened again, not started again');
+    await t.tapAt(const Offset(200, 250));
+    await settle(t);
+    bytes.add(apk.sublist(700));
+    unawaited(bytes.close());
+    await work();
+    expect(installed, hasLength(1), reason: 'the installer opens by itself');
+    expect(find.text('Install'), findsOneWidget);
     await end(t);
   });
 
