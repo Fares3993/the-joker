@@ -234,6 +234,8 @@ void main() {
     await (FontLoader('Caveat')..addFont(file('assets/fonts/Caveat.ttf'))).load();
     await (FontLoader('Cinzel')..addFont(file('assets/fonts/Cinzel.ttf'))).load();
     await (FontLoader('Plex')..addFont(file('assets/fonts/PlexVar.ttf'))).load();
+    await (FontLoader('Amiri')..addFont(file('assets/fonts/Amiri.ttf'))..addFont(file('assets/fonts/AmiriBold.ttf'))).load();
+    await (FontLoader('TigerSC')..addFont(file('assets/fonts/TigerSC.ttf'))).load();
     final root = Platform.environment['FLUTTER_ROOT'];
     if (root != null) await (FontLoader('MaterialIcons')..addFont(file('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'))).load();
   });
@@ -1913,6 +1915,36 @@ void main() {
     await t.tap(find.text('The Joker'));
     await settle(t);
     expect(find.byType(JokerScreen), findsOneWidget);
+  });
+
+  testWidgets('the dedication opens from the first page and fits a small phone too', (t) async {
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    for (final (size, scale, name) in [(const Size(780, 1688), 1.0, ''), (const Size(640, 1136), 1.6, '-small'), (const Size(780, 3000), 1.0, '-long')]) {
+      t.view
+        ..physicalSize = size
+        ..devicePixelRatio = 2;
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), theme: jokerTheme(), home: HomeScreen(
+        name: 'Omar Ahmed Ali', levels: levelsOf(null), open: const {1}, api: FakeBackend(), points: const {}, studentNo: 1000, onSignOut: () {})));
+      final home = t.element(find.byType(HomeScreen));
+      await t.runAsync(() => precacheImage(const AssetImage('assets/images/teacher.webp'), home));
+      await settle(t);
+      await shot(t, '63-home-dedication$name');
+      await t.tap(find.text('Dedication'));
+      await settle(t);
+      expect(find.text('老虎老师'), findsOneWidget);
+      expect(t.takeException(), null);
+      await shot(t, '64-dedication$name');
+      await t.ensureVisible(find.text('وما عرَف الفكرُ طريق سناها'));
+      await settle(t);
+      expect(t.takeException(), null);
+      await shot(t, '65-dedication-end$name');
+      await t.tap(find.byType(BackButton, skipOffstage: false), warnIfMissed: false);
+      await settle(t);
+    }
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
   });
 
   test('a deleted level can come back for 30 days', () {

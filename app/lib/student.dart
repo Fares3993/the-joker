@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'backend.dart';
 import 'celebrate.dart';
 import 'course.dart';
+import 'dedication.dart';
 import 'level.dart';
 import 'sheet.dart';
 import 'theme.dart';
@@ -345,6 +346,8 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: EdgeInsets.fromLTRB(20, safe.top + 20, 20, safe.bottom + 24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _header(context),
+              const SizedBox(height: 22),
+              const DedicationCard(),
               const SizedBox(height: 28),
               HonorBoard(widget.api),
               Text('Your levels', style: title(27)),

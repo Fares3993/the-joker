@@ -1,6 +1,6 @@
 # The Joker
 
-- Reply to the owner in Egyptian Arabic. The app itself has no Arabic text.
+- Reply to the owner in Egyptian Arabic. The app itself has no Arabic text, except the dedication they gave (`lib/dedication.dart`; fonts cut down to its letters).
 - Updates have two steps, and the second needs the owner's explicit go-ahead for that update:
   1. Prepare: make the change, raise `version` in `app/pubspec.yaml`, run the tests, commit locally, build the APK
      and send it to the owner to try. Do not push to any branch and do not run `./release.sh`.
