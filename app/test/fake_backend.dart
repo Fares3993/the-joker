@@ -136,7 +136,12 @@ class FakeBackend implements Backend {
       case 'admin_save_scene' || 'admin_delete_scene':
         mergeScene(lectures['${p['p_level']} ${p['p_lecture']}'] ??= {}, p['p_id'], fn == 'admin_save_scene' ? p['p_scene'] : null, p['p_kind']);
       case 'ranking':
-        return ranks[p['p_level']] ?? [];
+        if (p['p_level'] != null) return ranks[p['p_level']] ?? [];
+        final sum = <Object?, Map<String, dynamic>>{};
+        for (final e in ranks.values.expand((r) => r)) {
+          sum[e['user_id']] = {...e, 'points': (sum[e['user_id']]?['points'] as num? ?? 0) + (e['points'] as num)};
+        }
+        return [...sum.values];
       case 'sheet':
         return {
           'count': lectureCount(course ?? defaultCourse(), p['p_level']),

@@ -48,3 +48,7 @@ place of the video's sound in the lines the student sings. `who` 2: both togethe
 Code that only runs on a phone (video, sound, `Videos.kt`, sherpa) must be run in a release build on an emulator before it is offered: unit tests
 do not see it, and a debug build hides what R8 breaks. `EMULATOR=1 flutter build apk --release --target-platform android-x64 -t tool/try_song.dart`
 prepares `files/song.mp4` with the models in `files/speech` and logs `TRY` lines. Without KVM it is slow: use a clip of 9 seconds.
+
+## Ranking
+`ranking` without a level adds all levels up (`ranks/{level}`). Students see the first three places and their own; admins see every student,
+those without points last. The honor board on the first page is the top three of all levels together.

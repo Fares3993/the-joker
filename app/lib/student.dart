@@ -346,6 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _header(context),
               const SizedBox(height: 28),
+              HonorBoard(widget.api),
               Text('Your levels', style: title(27)),
               const SizedBox(height: 18),
               if (levels.isEmpty) const Text('No levels yet.', style: _body),

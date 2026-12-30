@@ -185,8 +185,16 @@ class FirebaseBackend implements Backend {
         return _rank(uid!, p['p_level'], await _db.runTransaction((t) => _writeSheet(t, p, p['p_grades'], p['p_notes'])));
       case 'ranking':
         try {
-          final entries = (await _get('ranks', '${p['p_level']}'))?['entries'] as Map? ?? {};
-          return [for (final e in entries.entries) {...e.value as Map, 'user_id': e.key}];
+          // Without a level: the points of all levels together. A deleted level does not count.
+          final one = p['p_level'], ids = one != null ? [one] : [for (final l in levelsOf(await _get('settings', 'levels') ?? defaultCourse())) l.id];
+          final sum = <String, Map<String, dynamic>>{};
+          for (final d in await Future.wait([for (final id in ids) _get('ranks', '$id')])) {
+            for (final e in (d?['entries'] as Map? ?? {}).entries) {
+              final before = sum[e.key]?['points'] as num? ?? 0;
+              sum[e.key] = {...e.value as Map, 'user_id': e.key, 'points': before + (e.value['points'] as num)};
+            }
+          }
+          return [...sum.values];
         } catch (e) {
           if (!_denied(e)) rethrow;
           return []; // rules from before there was a ranking

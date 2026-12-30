@@ -328,12 +328,16 @@ void main() {
     await settle(t);
     expect(b.users.first['screenshots'], true);
     await shot(t, '6-admin-students');
+    await t.ensureVisible(find.text('Delete account'));
+    await settle(t);
     await t.tap(find.text('Delete account'));
     await settle(t);
     await t.tap(find.text('Delete'));
     await settle(t);
     expect(find.text('Ahmed Samir Ali'), findsNothing);
     await t.tap(find.text('Sara Mostafa Nabil'));
+    await settle(t);
+    await t.ensureVisible(find.text('Block'));
     await settle(t);
     await t.tap(find.text('Block'));
     await settle(t);
@@ -557,6 +561,8 @@ void main() {
     await settle(t);
     await t.tap(find.text('Ahmed Samir Ali'));
     await settle(t);
+    await t.ensureVisible(find.text('Delete account'));
+    await settle(t);
     await t.tap(find.text('Delete account'));
     await settle(t);
     await t.tap(find.text('Delete'));
@@ -564,6 +570,8 @@ void main() {
     expect(find.text('Ahmed Samir Ali'), findsNothing);
     await shot(t, '11-offline');
     await t.tap(find.text('Sara Mostafa Nabil'));
+    await settle(t);
+    await t.ensureVisible(find.text('Block'));
     await settle(t);
     await t.tap(find.text('Block'));
     await settle(t);
@@ -662,6 +670,7 @@ void main() {
   testWidgets('admin adds, renames and deletes levels', (t) async {
     final b = FakeBackend()..role = 'admin';
     b.ranks[1] = _ranking;
+    b.users.first['activated_at'] = '2026-01-01T00:00:00Z'; // in, without points; the other still waits for a code
     await start(t, b);
     await t.tap(find.text('Levels').last);
     await settle(t);
@@ -690,6 +699,9 @@ void main() {
     expect(find.text('1st place'), findsOneWidget);
     expect(find.text('4th place'), findsOneWidget);
     expect(find.byType(Crown), findsNWidgets(3));
+    await t.drag(find.byType(ListView).last, const Offset(0, -900));
+    await settle(t);
+    expect(find.text('No points yet'), findsOneWidget);
     await shot(t, '26-ranking');
     await t.tap(find.byType(BackButton));
     await settle(t);
@@ -806,6 +818,37 @@ void main() {
     await end(t);
   });
 
+  testWidgets('students see the first three places and their own; admins see everyone, all levels together', (t) async {
+    final b = FakeBackend()..state = 'active'..name = 'Karim Adel Salah'..role = 'student';
+    b.ranks[1] = [for (final r in _ranking) {...r, 'user_id': switch (r['user_id']) { 'student' => 'x', 'f' => 'student', final id => id }}];
+    b.ranks[2] = [{'user_id': 'e', 'name': 'Laila Hany Fouad', 'student_no': 1005, 'points': 100}];
+    await start(t, b);
+    expect(find.text('130.5'), findsOneWidget, reason: 'both levels');
+    await t.ensureVisible(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.tap(find.text('4th place'));
+    await settle(t);
+    expect(find.text('1st place'), findsOneWidget);
+    expect(find.text('4th place'), findsOneWidget);
+    expect(find.textContaining('You'), findsWidgets);
+    await end(t);
+
+    final a = FakeBackend()..role = 'admin';
+    a.ranks.addAll(b.ranks);
+    a.users.first['activated_at'] = '2026-01-01T00:00:00Z';
+    await start(t, a);
+    await t.tap(find.text('Students').last);
+    await settle(t);
+    await t.tap(find.text('Ranking of all students'));
+    await settle(t);
+    expect(find.text('All levels'), findsOneWidget);
+    expect(find.text('130.5'), findsOneWidget);
+    await shot(t, '50-ranking-all');
+    await end(t);
+  });
+
   testWidgets('a student suggests grades, an admin approves them', (t) async {
     final b = FakeBackend()..state = 'active'..name = 'Ahmed Samir Ali'..role = 'student';
     b.sheets['student_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 40, 'buzz': 5}, 'notes': <String, dynamic>{'exam': 'Good work, check the past tense.'}}};
@@ -824,6 +867,9 @@ void main() {
 
     expect(find.text('45 of 100 points'), findsOneWidget);
     expect(find.text('55 more to open Steps'), findsOneWidget);
+    expect(find.text('Honor board'), findsOneWidget);
+    expect(find.text('Laila Hany Fouad'), findsOneWidget);
+    expect(find.text('Karim Adel Salah'), findsNothing, reason: 'fourth');
     await t.runAsync(() async {
       for (final l in levelsOf(null)) {
         await precacheImage(AssetImage(l.image), t.element(find.byType(HomeScreen)));
@@ -1258,6 +1304,8 @@ void main() {
     b.course = withLectures(defaultCourse(), 1, 1);
     b.ranks[1] = _ranking;
     await start(t, b, size: const Size(320, 568));
+    await t.ensureVisible(find.text('Roots'));
+    await settle(t);
     await t.tap(find.text('Roots'));
     await settle(t);
     await t.tap(find.text('2nd place'));

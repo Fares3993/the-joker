@@ -453,6 +453,13 @@ class _StudentsState extends _TabState<_Students, (List<Json>, List<Json>)> {
         decoration: const InputDecoration(hintText: 'Search by ID, name, email or phone', prefixIcon: Icon(Icons.search, color: gold)),
       ),
       const SizedBox(height: 14),
+      if (_query.isEmpty && users.isNotEmpty) ...[
+        OutlinedButton.icon(
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RankingScreen(api, null, admin: true))),
+          icon: const Icon(Icons.leaderboard_outlined, color: gold), label: const Text('Ranking of all students'),
+        ),
+        const SizedBox(height: 14),
+      ],
       if (users.isEmpty && blocks.isEmpty)
         _Empty(_query.isEmpty ? 'No students yet' : 'No match', _query.isEmpty ? 'Students appear here once they register.' : 'Try another name or email.'),
       for (final u in users)
@@ -706,7 +713,7 @@ class _LevelPageState extends _TabState<_LevelPage, Json> {
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), leading: const Crown(1, size: 38),
               title: const Text('Ranking', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)), trailing: const Icon(Icons.chevron_right, color: gold),
-              onTap: () => _open(RankingScreen(api, widget.level)),
+              onTap: () => _open(RankingScreen(api, widget.level, admin: true)),
             ),
           ),
           const SizedBox(height: 26),

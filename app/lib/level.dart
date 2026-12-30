@@ -241,11 +241,14 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.part != part;
 }
 
-/// Everyone with points in one level. Equal points share a place and its crown.
+/// The first three places for students, with their own; for admins every student.
 class RankingScreen extends StatefulWidget {
-  const RankingScreen(this.api, this.level, {super.key});
+  const RankingScreen(this.api, this.level, {super.key, this.admin = false});
   final Backend api;
-  final Level level;
+
+  /// All levels together if null.
+  final Level? level;
+  final bool admin;
   @override
   State<RankingScreen> createState() => _RankingScreenState();
 }
@@ -261,8 +264,19 @@ class _RankingScreenState extends State<RankingScreen> {
   }
 
   Future<void> _load() async {
+    final level = widget.level?.id;
     try {
-      final all = places([...await widget.api.call('ranking', {'p_level': widget.level.id}) as List]);
+      final students = <Map>[...await widget.api.call('ranking', {'p_level': level}) as List];
+      if (widget.admin) {
+        final ranked = {for (final s in students) s['user_id']};
+        for (final u in await widget.api.call('admin_users') as List) {
+          // Someone still waiting for a code is not a student yet.
+          if (u['activated_at'] == null || ranked.contains(u['user_id']) || (level != null && !openLevels(u).contains(level))) continue;
+          students.add({'user_id': u['user_id'], 'name': u['full_name'], 'points': 0});
+        }
+      }
+      final all = places(students);
+      if (!widget.admin) all.removeWhere((p) => p.$1 > 3 && !p.$2.any((s) => s['user_id'] == widget.api.userId));
       if (mounted) setState(() { _places = all; _error = null; });
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));
@@ -271,40 +285,127 @@ class _RankingScreenState extends State<RankingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final all = _places;
+    final all = _places, level = widget.level;
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24), children: [
-          StageTop('Ranking', above: 'Level ${widget.level.number}: ${widget.level.name}', back: true),
+          StageTop('Ranking', above: level == null ? 'All levels' : 'Level ${level.number}: ${level.name}', back: true),
           const SizedBox(height: 14),
           if (_error != null) Padding(padding: const EdgeInsets.all(20), child: Column(children: [Text(_error!, textAlign: TextAlign.center), TextButton(onPressed: _load, child: const Text('Try again'))]))
           else if (all == null) const Center(child: CircularProgressIndicator())
-          else if (all.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No one has points in this level yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: soft)))
-          else for (final (n, who) in all) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), child: _place(n, who)),
+          else if (all.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(widget.admin ? 'No students yet.' : 'No one has points in this level yet.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: soft)))
+          else for (final (n, who) in all) Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            // Everyone without points is last, not in a place.
+            child: PlaceCard(who.first['points'] == 0 ? null : n, _onlyOwn(n, who), me: widget.api.userId),
+          ),
         ]),
       ),
     );
   }
 
-  Widget _place(int n, List<Map> who) {
-    final top = n <= 3, color = top ? crownColors[n - 1] : soft;
+  /// Below the third place a student sees their own name only.
+  List<Map> _onlyOwn(int n, List<Map> who) => widget.admin || n <= 3 ? who : [for (final s in who) if (s['user_id'] == widget.api.userId) s];
+}
+
+/// The best three of all levels together, on every student's first page.
+class HonorBoard extends StatefulWidget {
+  const HonorBoard(this.api, {super.key});
+  final Backend api;
+  @override
+  State<HonorBoard> createState() => HonorBoardState();
+}
+
+class HonorBoardState extends State<HonorBoard> {
+  List<(int, List<Map>)> _top = [];
+  DateTime _next = DateTime(0);
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void didUpdateWidget(HonorBoard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    load();
+  }
+
+  /// The first page is drawn again often; the board is read at most every two minutes.
+  Future<void> load() async {
+    if (DateTime.now().isBefore(_next)) return;
+    _next = DateTime.now().add(const Duration(minutes: 2));
+    try {
+      final all = places([...await widget.api.call('ranking', {'p_level': null}) as List]);
+      if (mounted) setState(() => _top = [...all.take(3)]);
+    } catch (_) {
+      _next = DateTime(0); // the page is fine without it
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _top.isEmpty ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text('Honor board', style: title(27)),
+    const SizedBox(height: 14),
+    Material(
+      color: card, clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF9C7440))),
+      child: Column(children: [
+        for (final (n, who) in _top) ...[
+          if (n > 1) const Divider(height: 1, color: cardLine),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(children: [
+              Crown(n, size: 34),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final s in who)
+                    Text.rich(TextSpan(text: '${s['name']}', children: [
+                      if (s['user_id'] == widget.api.userId) const TextSpan(text: '  You', style: TextStyle(fontSize: 14, color: gold)),
+                    ]), style: const TextStyle(fontSize: 16, height: 1.4, fontWeight: FontWeight.w600)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              Text(gradeText(who.first['points']), style: title(20, crownColors[n - 1])),
+            ]),
+          ),
+        ],
+      ]),
+    ),
+    const SizedBox(height: 28),
+  ]);
+}
+
+/// One place of a ranking and who shares it. [place] is null for no points yet.
+class PlaceCard extends StatelessWidget {
+  const PlaceCard(this.place, this.who, {super.key, this.me});
+  final int? place;
+  final List<Map> who;
+  final String? me;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = place;
+    final top = n != null && n <= 3, color = top ? crownColors[n - 1] : soft;
     return Material(
       color: card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: top ? color : cardLine, width: top ? 1.5 : 1)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Row(children: [
-          SizedBox(width: 50, child: Center(child: top ? Crown(n, size: 46) : Text('$n', style: title(23, soft)))),
+          SizedBox(width: 50, child: Center(child: top ? Crown(n, size: 46) : Text(n == null ? '–' : '$n', style: title(23, soft)))),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(placeText(n), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+              Text(n == null ? 'No points yet' : placeText(n), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
               for (final s in who)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text.rich(TextSpan(text: '${s['name']}', children: [
-                    if (s['user_id'] == widget.api.userId) const TextSpan(text: '  You', style: TextStyle(fontSize: 14, color: gold)),
+                    if (s['user_id'] == me) const TextSpan(text: '  You', style: TextStyle(fontSize: 14, color: gold)),
                   ]), style: const TextStyle(fontSize: 17, height: 1.3, fontWeight: FontWeight.w600)),
                 ),
             ]),

@@ -49,11 +49,13 @@ class PrepareScreen extends StatefulWidget {
 class _PrepareScreenState extends State<PrepareScreen> {
   String _step = 'Looking at the video';
   double? _part;
-  String? _error, _last;
+  String? _error, _last, _version;
 
   @override
   void initState() {
     super.initState();
+    // So a picture of this page tells which version it was.
+    Device.load().then((d) { if (mounted) setState(() => _version = d.versionName); }, onError: (_) {});
     _work();
   }
 
@@ -149,6 +151,7 @@ class _PrepareScreenState extends State<PrepareScreen> {
     else FilledButton(onPressed: _work, child: const Text('Try again')),
     const SizedBox(height: 10),
     TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+    if (_version != null) Text('Version $_version', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: soft)),
     if (_last != null) Padding(padding: const EdgeInsets.only(top: 18), child: Text(_last!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.45, color: soft))),
   ]);
 }
