@@ -32,3 +32,7 @@ Real check against GitHub: `flutter test tool/update_check.dart`.
 
 ## Version numbers
 No part ever reaches 10 below version 2: 1.1.9, then 1.2.0 ... 1.2.9, then 1.3.0. From version 2: 2.01, 2.02. `release.sh` refuses anything else.
+
+## Lecture grades page
+One screen without scrolling (`_view` in `sheet.dart`). Grades and notes are typed on the paper itself (`PaperEdit`); the page moves up
+above the keyboard. A new hole shows at once (`_making`) and goes away again if the server refuses it. An admin taps a hole to remove it.

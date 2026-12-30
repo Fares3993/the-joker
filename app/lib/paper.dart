@@ -91,8 +91,36 @@ List<(Offset, double)> holesIn(Map deduction) {
   return [for (final (i, s) in sizes.indexed) if (2 * i + 1 < at.length) (Offset((at[2 * i] as num).toDouble(), (at[2 * i + 1] as num).toDouble()), _reach(s))];
 }
 
+/// Writing on the paper: what is typed in each cell. Without [notes] only the grades can change.
+class PaperEdit {
+  final grades = {for (final a in activities) a.key: TextEditingController()};
+  final notes = {for (final a in activities) a.key: TextEditingController()};
+  final _focus = {for (final a in activities) for (final note in [false, true]) (a.key, note): FocusNode()};
+  bool withNotes = false;
+
+  Listenable get moves => Listenable.merge(_focus.values);
+  void write(String key, bool note) => _focus[(key, note)]!.requestFocus();
+
+  /// The cell being written in, in parts of the paper's height.
+  double? get bottom {
+    for (final (i, a) in activities.indexed) {
+      if (_focus[(a.key, false)]!.hasFocus || _focus[(a.key, true)]!.hasFocus) return _rows[i + 1] / _paper.height;
+    }
+    return null;
+  }
+
+  void dispose() {
+    for (final c in [...grades.values, ...notes.values]) {
+      c.dispose();
+    }
+    for (final f in _focus.values) {
+      f.dispose();
+    }
+  }
+}
+
 class RecordPaper extends StatefulWidget {
-  const RecordPaper({super.key, required this.name, required this.studentNo, required this.level, required this.number, required this.lecture, this.change = const {}, this.fresh, this.onDone, this.zoom = true});
+  const RecordPaper({super.key, required this.name, required this.studentNo, required this.level, required this.number, required this.lecture, this.change = const {}, this.fresh, this.onDone, this.zoom = true, this.edit, this.onCell, this.onHole});
   final String name;
   final int? studentNo;
   final int level, number;
@@ -107,6 +135,15 @@ class RecordPaper extends StatefulWidget {
   final String? fresh;
   final VoidCallback? onDone;
   final bool zoom;
+
+  /// While it is being written on.
+  final PaperEdit? edit;
+
+  /// A tap on a grade or a note; null where it cannot be changed.
+  final void Function(String key, bool note)? Function(bool note)? onCell;
+
+  /// A tap on a hole, with the ID of its deduction.
+  final void Function(String id)? onHole;
   @override
   State<RecordPaper> createState() => _RecordPaperState();
 }
@@ -131,7 +168,7 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
   @override
   void didUpdateWidget(RecordPaper old) {
     super.didUpdateWidget(old);
-    if (old.fresh != widget.fresh) _start();
+    if (old.fresh != widget.fresh || old.lecture['holes']?[widget.fresh] == null) _start();
   }
 
   int get _count => holesFor(widget.lecture['holes']?[widget.fresh]?['points'] as int? ?? 0).length;
@@ -171,6 +208,7 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final grades = widget.lecture['grades'] as Map? ?? const {}, notes = widget.lecture['notes'] as Map? ?? const {};
     Widget at(Rect r, Widget child, [Alignment align = Alignment.center]) => Positioned.fromRect(rect: r, child: Align(alignment: align, child: child));
+    Widget pass(Rect r, Widget child) => Positioned.fromRect(rect: r, child: IgnorePointer(child: Center(child: child)));
     Widget written(String s, double size, [Color color = _pen]) =>
         FittedBox(fit: BoxFit.scaleDown, child: Text(s, textScaler: TextScaler.noScaling, maxLines: 1, textDirection: _direction(s), style: _ink(size, color)));
     final paper = AspectRatio(
@@ -185,8 +223,21 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
             at(const Rect.fromLTRB(172, 1408, 254, 1441), written('${widget.number}', 44), Alignment.bottomCenter),
             at(const Rect.fromLTRB(766, 1408, 848, 1441), written('${widget.level}', 44), Alignment.bottomCenter),
             for (final (i, a) in activities.indexed) ...[
-              if (widget.change.containsKey(a.key))
-                at(_gradeCell(i), Semantics(
+              if (widget.edit case final edit?) ...[
+                Positioned.fromRect(rect: _gradeCell(i), child: _Field(a, edit, false)),
+                if (edit.withNotes) Positioned.fromRect(rect: _noteCell(i), child: _Field(a, edit, true)),
+              ] else
+                for (final note in [false, true])
+                  if (widget.onCell?.call(note) case final tap?)
+                    Positioned.fromRect(
+                      rect: note ? _noteCell(i) : _gradeCell(i),
+                      child: Semantics(
+                        button: true, label: note ? 'Change the note for ${a.name}' : 'Change the ${a.name} grade',
+                        child: GestureDetector(key: ValueKey('${a.key}${note ? '-note' : ''}'), behavior: HitTestBehavior.opaque, onTap: () => tap(a.key, note)),
+                      ),
+                    ),
+              if (widget.edit == null && widget.change.containsKey(a.key))
+                pass(_gradeCell(i), Semantics(
                   label: '${a.name}: ${gradeText(grades[a.key])}, asked for ${gradeText(widget.change[a.key])}', excludeSemantics: true,
                   child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (grades[a.key] != null) ...[
@@ -196,15 +247,25 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
                     Text(gradeText(widget.change[a.key]), textScaler: TextScaler.noScaling, style: _ink(64, _redPen)),
                   ])),
                 ))
-              else if (grades[a.key] != null)
-                at(_gradeCell(i), Semantics(label: a.name, child: Transform.rotate(angle: -.05, child: written(gradeText(grades[a.key]), 72)))),
-              if (notes[a.key] case final String n)
-                at(_noteCell(i), SizedBox(
+              else if (widget.edit == null && grades[a.key] != null)
+                pass(_gradeCell(i), Semantics(label: a.name, child: Transform.rotate(angle: -.05, child: written(gradeText(grades[a.key]), 72)))),
+              if (notes[a.key] case final String n when widget.edit?.withNotes != true)
+                pass(_noteCell(i), SizedBox(
                   width: double.infinity,
                   child: Text(n, textScaler: TextScaler.noScaling, textDirection: _direction(n), style: _ink(_noteSize(n, _noteCell(i).size, null), _redPen)),
                 )),
             ],
             Positioned.fill(child: IgnorePointer(child: AnimatedBuilder(animation: _stab, builder: (_, _) => Stack(children: _holes())))),
+            if (widget.onHole case final tap? when widget.edit == null)
+              for (final e in (widget.lecture['holes'] as Map? ?? const {}).entries)
+                for (final (at, reach) in holesIn(e.value as Map))
+                  Positioned.fromRect(
+                    rect: Rect.fromCircle(center: at, radius: max(reach, 44)),
+                    child: Semantics(
+                      button: true, label: 'Hole, ${e.value['points']} points. Remove',
+                      child: GestureDetector(key: ValueKey('hole-${e.key}'), behavior: HitTestBehavior.opaque, onTap: () => tap('${e.key}')),
+                    ),
+                  ),
           ]),
         ),
       ),
@@ -213,10 +274,59 @@ class _RecordPaperState extends State<RecordPaper> with SingleTickerProviderStat
       decoration: const BoxDecoration(boxShadow: [BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 8))]),
       child: paper,
     );
-    if (!widget.zoom) return shown;
+    if (!widget.zoom || widget.edit != null) return shown;
     return Semantics(
       button: true, hint: 'Opens the paper larger',
       child: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _Large(widget))), child: shown),
+    );
+  }
+}
+
+/// One cell to write in, with the same pen.
+class _Field extends StatelessWidget {
+  const _Field(this.activity, this.edit, this.note);
+  final Activity activity;
+  final PaperEdit edit;
+  final bool note;
+  @override
+  Widget build(BuildContext context) {
+    final text = (note ? edit.notes : edit.grades)[activity.key]!, focus = edit._focus[(activity.key, note)]!;
+    final i = activities.indexOf(activity), last = i == activities.length - 1;
+    const pad = 10.0;
+    return ListenableBuilder(
+      listenable: Listenable.merge([text, focus]),
+      builder: (context, _) {
+        final cell = _noteCell(0).size;
+        final size = note ? max(_noteSize(text.text.isEmpty ? 'A' : text.text, Size(cell.width - 2 * pad - 6, cell.height - 8), null), 18.0) : text.text.length > 4 ? 48.0 : 68.0;
+        return MediaQuery.withNoTextScaling(
+          child: GestureDetector(
+            onTap: focus.requestFocus,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: focus.hasFocus ? const Color(0x66FFFFFF) : const Color(0x26FFFFFF), borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: focus.hasFocus ? _pen : const Color(0x55401824), width: focus.hasFocus ? 4 : 2),
+              ),
+              child: Center(
+                child: TextField(
+                  controller: text, focusNode: focus,
+                  style: _ink(size, note ? _redPen : _pen), cursorColor: note ? _redPen : _pen, cursorWidth: 4,
+                  textAlign: note ? TextAlign.start : TextAlign.center, textDirection: note ? _direction(text.text) : TextDirection.ltr,
+                  keyboardType: note ? TextInputType.text : const TextInputType.numberWithOptions(decimal: true),
+                  textCapitalization: note ? TextCapitalization.sentences : TextCapitalization.none,
+                  minLines: 1, maxLines: note ? 5 : 1, maxLength: note ? 300 : 6,
+                  textInputAction: last ? TextInputAction.done : TextInputAction.next,
+                  onEditingComplete: () => last ? focus.unfocus() : edit.write(activities[i + 1].key, note),
+                  decoration: InputDecoration(
+                    counterText: '', isCollapsed: true, filled: false, contentPadding: EdgeInsets.symmetric(horizontal: note ? pad : 2),
+                    border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+                    semanticCounterText: note ? 'Note for ${activity.name}' : '${activity.name} grade',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -227,14 +337,14 @@ class _Large extends StatelessWidget {
   final RecordPaper paper;
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: Stack(children: [
+    body: Stack(fit: StackFit.expand, children: [
       Positioned.fill(
         child: InteractiveViewer(
           maxScale: 5,
           child: Center(child: RecordPaper(name: paper.name, studentNo: paper.studentNo, level: paper.level, number: paper.number, lecture: paper.lecture, change: paper.change, zoom: false)),
         ),
       ),
-      const SafeArea(child: Padding(padding: EdgeInsets.all(12), child: RoundBack())),
+      Positioned(top: MediaQuery.paddingOf(context).top + 8, left: 12, child: const RoundBack()),
     ]),
   );
 }

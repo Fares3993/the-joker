@@ -58,6 +58,16 @@ Future<void> end(WidgetTester t) async {
   await t.pump(const Duration(minutes: 1));
 }
 
+/// A server that takes its time, as a real one does, or refuses.
+class _Slow extends FakeBackend {
+  Completer<void>? wait;
+  @override
+  Future<dynamic> call(String fn, [Map<String, dynamic> p = const {}]) async {
+    if (fn == 'admin_save_sheet') await (wait = Completer<void>()).future;
+    return super.call(fn, p);
+  }
+}
+
 /// A server that can be unplugged.
 class _Net extends FakeBackend {
   _Net({super.autoApprove});
@@ -878,7 +888,7 @@ void main() {
     expect(find.text('40'), findsOneWidget);
     expect(find.text('Good work, check the past tense.'), findsOneWidget);
     await shot(t, '16-record');
-    await t.tap(find.text('Edit grades'));
+    await t.tap(find.byKey(const ValueKey('exam')));
     await settle(t);
     expect(find.text('Teacher note'), findsNothing, reason: 'notes are the teacher\'s');
     await t.enterText(find.byType(TextField).first, '60');
@@ -938,7 +948,7 @@ void main() {
     await t.tap(find.text('Lecture 1'));
     await settle(t);
     expect(find.text('Lecture total'), findsOneWidget);
-    expect(find.text('Edit grades'), findsNothing, reason: 'the level is closed');
+    expect(find.byKey(const ValueKey('exam')), findsNothing, reason: 'the level is closed');
     await end(t);
   });
 
@@ -966,7 +976,7 @@ void main() {
     expect(lectureCount(b.course!, 1), 0, reason: 'each level has its own');
     await t.tap(find.text('Lecture 2'));
     await settle(t);
-    await t.tap(find.text('Edit grades'));
+    await t.tap(find.byKey(const ValueKey('exam')));
     await settle(t);
     await t.enterText(find.byType(TextField).at(0), '48');
     await t.enterText(find.byType(TextField).at(1), 'Excellent.');
@@ -975,7 +985,7 @@ void main() {
     await t.tap(find.text('Save'));
     await settle(t);
     expect(b.sheets['u1_2'], {'2': {'grades': {'exam': 48}, 'notes': {'exam': 'Excellent.'}}});
-    expect(find.text('48'), findsOneWidget);
+    expect(find.text('48'), findsNWidgets(2), reason: 'the grade and the total');
     expect(find.text('Excellent.'), findsOneWidget);
     await t.pump(const Duration(seconds: 5));
     await settle(t);
@@ -1011,14 +1021,19 @@ void main() {
         await precacheImage((e.widget as Image).image, e);
       }
     });
-    await t.drag(find.byType(ListView).last, const Offset(0, -150));
-    await settle(t);
     await shot(t, '34-paper');
-    await t.dragUntilVisible(find.text('Lecture total'), find.byType(ListView).last, const Offset(0, -80));
+    expect(find.byType(Scrollable).hitTestable(), findsNothing, reason: 'all of it on one screen');
+    for (final x in ['Lecture total', 'Make a hole']) {
+      expect(t.getRect(find.text(x)).bottom, lessThan(844));
+    }
+    expect(t.getSize(find.byType(RecordPaper)).height, greaterThan(500));
+    await t.tap(find.text('Holes −40'));
     await settle(t);
     expect((find.text('−20').evaluate().length, find.text('8').evaluate().length), (1, 1), reason: '48 - 20 - 5 - 15');
     await shot(t, '35-paper-total');
     for (var i = 0; i < 3; i++) {
+      if (i > 0) await t.tap(find.textContaining('Holes −'));
+      await settle(t);
       await t.tap(find.text('Remove').first);
       await settle(t);
       await t.tap(find.text('Remove').last);
@@ -1026,13 +1041,106 @@ void main() {
       await settle(t);
     }
     expect(b.sheets['u1_2']!['2']['holes'], isEmpty);
-    expect(find.text('Hole'), findsNothing);
-    await t.drag(find.byType(ListView).last, const Offset(0, 2000));
-    await settle(t);
+    expect(find.textContaining('Holes'), findsNothing);
     await t.tap(find.byType(BackButton));
     await settle(t);
     expect(find.text('48'), findsNWidgets(3), reason: 'the grade, the lecture and the level');
     await shot(t, '25-admin-lectures');
+    await end(t);
+  });
+
+  testWidgets('a hole shows at once, before the server answers', (t) async {
+    final b = _Slow()..role = 'admin';
+    b.course = withLectures(defaultCourse(), 1, 1);
+    b.sheets['u1_1'] = {'1': <String, dynamic>{'grades': <String, dynamic>{'exam': 50}}};
+    await start(t, b);
+    await t.tap(find.text('Students'));
+    await settle(t);
+    await t.tap(find.text('Ahmed Samir Ali'));
+    await settle(t);
+    await t.tap(find.text('Grades'));
+    await settle(t);
+    await t.tap(find.text('1. Roots'));
+    await settle(t);
+    await t.tap(find.text('Lecture 1'));
+    await settle(t);
+    final holes = find.byWidgetPredicate((w) => w is Image && '${w.image}'.contains('/holes/'));
+    Future<void> make() async {
+      await t.tap(find.text('Make a hole'));
+      await settle(t);
+      await t.tap(find.text('−15'));
+      await t.pump();
+      await t.tap(find.text('Take off 15 points'));
+      for (var i = 0; i < 30; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await make();
+    expect(b.sheets['u1_1']!['1']['holes'], isNull, reason: 'the server has not answered');
+    expect(holes, findsOneWidget);
+    expect(find.text('Holes −15'), findsOneWidget);
+    expect(find.text('35'), findsOneWidget);
+    b.wait!.complete();
+    await settle(t);
+    expect(b.sheets['u1_1']!['1']['holes'], hasLength(1));
+    expect(holes, findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+
+    // The next one is not saved: it goes away again, and another can be made.
+    await make();
+    expect(holes, findsNWidgets(2));
+    b.wait!.completeError(Exception('no'));
+    await settle(t);
+    expect(holes, findsOneWidget);
+    expect(find.text('35'), findsOneWidget);
+    await make();
+    expect(holes, findsNWidgets(2));
+    b.wait!.complete();
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+
+    // A tap on a hole takes it away.
+    final id = (b.sheets['u1_1']!['1']['holes'] as Map).keys.last;
+    await t.tap(find.byKey(ValueKey('hole-$id')));
+    await settle(t);
+    expect(find.text('The student gets the 15 points back.'), findsOneWidget);
+    await t.tap(find.text('Remove'));
+    await t.pump();
+    b.wait!.complete();
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+    expect(b.sheets['u1_1']!['1']['holes'].keys, isNot(contains(id)));
+    expect(holes, findsOneWidget);
+
+    // The enlarged paper fills the screen.
+    await t.tapAt(t.getRect(find.byType(RecordPaper)).topCenter + const Offset(0, 60));
+    await settle(t);
+    expect(t.getSize(find.byType(RecordPaper).last).width, 390);
+    await shot(t, '40-paper-large');
+    await t.tap(find.byType(BackButton));
+    await settle(t);
+
+    // The last row stays above the keyboard while writing.
+    await t.tap(find.byKey(const ValueKey('extra')));
+    await settle(t);
+    t.view.viewInsets = const FakeViewPadding(bottom: 600);
+    addTearDown(t.view.resetViewInsets);
+    await settle(t);
+    await t.enterText(find.byType(TextField).at(12), '20');
+    await settle(t);
+    await shot(t, '41-paper-writing');
+    expect(t.getRect(find.byType(TextField).at(12)).bottom, lessThan(844 - 300 - 60));
+    expect(find.text('Save').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Save').hitTestable());
+    await t.pump();
+    b.wait!.complete();
+    t.view.resetViewInsets();
+    await settle(t);
+    expect(b.sheets['u1_1']!['1']['grades'], {'exam': 50, 'extra': 20});
+    expect(find.byType(TextField), findsNothing);
     await end(t);
   });
 
@@ -1047,12 +1155,13 @@ void main() {
     await settle(t);
     await t.tap(find.text('Lecture 1'));
     await settle(t);
-    await t.dragUntilVisible(find.text('Lecture total'), find.byType(ListView).last, const Offset(0, -80));
+    await t.tap(find.text('Holes −15'));
     await settle(t);
     expect(find.text('−15'), findsOneWidget);
     expect(find.text('25'), findsOneWidget);
     expect(find.text('Make a hole'), findsNothing);
     expect(find.text('Remove'), findsNothing);
+    expect(find.byKey(const ValueKey('hole-7')), findsNothing);
     await end(t);
   });
 
@@ -1073,8 +1182,15 @@ void main() {
     await settle(t);
     await t.tap(find.text('Lecture 1'));
     await settle(t);
-    await t.tap(find.text('Edit grades'));
+    await shot(t, '38-paper-small');
+    await t.tap(find.byKey(const ValueKey('exam')));
     await settle(t);
+    await t.enterText(find.byType(TextField).first, '45');
+    await t.tap(find.text('Send for approval'));
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+    await shot(t, '39-paper-small-pending');
+    expect(find.byType(RecordPaper).hitTestable(), findsOneWidget);
     await end(t);
   });
 

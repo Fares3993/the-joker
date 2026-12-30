@@ -101,7 +101,7 @@ abstract class RecordState<T extends StatefulWidget> extends State<T> {
               Expanded(
                 child: ListView(padding: EdgeInsets.only(bottom: 20 + (bar == null ? MediaQuery.paddingOf(context).bottom : 0)), children: [
                   top,
-                  for (final c in children()) Padding(padding: EdgeInsets.symmetric(horizontal: c is RecordPaper ? 6 : 16), child: c),
+                  for (final c in children()) Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: c),
                 ]),
               ),
               if (error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600))),
@@ -244,8 +244,22 @@ class _LectureScreenState extends RecordState<LectureScreen> {
 
   /// The hole being made, while the pen moves.
   String? _fresh;
-  final _grades = {for (final a in activities) a.key: TextEditingController()};
-  final _notes = {for (final a in activities) a.key: TextEditingController()};
+
+  /// Holes on the paper already but still on their way to the server.
+  final _making = <String, dynamic>{};
+  Map get _shown => _making.isEmpty ? _saved : {..._saved, 'holes': {...?_saved['holes'] as Map?, ..._making}};
+  final _pen = PaperEdit();
+  late final _grades = _pen.grades, _notes = _pen.notes;
+  final _page1 = GlobalKey(), _paper = GlobalKey();
+
+  /// How far the page is moved up, so the keyboard does not hide the cell.
+  double _up = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pen.moves.addListener(_follow);
+  }
 
   int get _lecture => widget.lecture;
   Map<String, dynamic> get _where => {'p_user_id': sheet.userId, 'p_level': sheet.level.id, 'p_lecture': _lecture};
@@ -257,13 +271,35 @@ class _LectureScreenState extends RecordState<LectureScreen> {
 
   @override
   void dispose() {
-    for (final c in [..._grades.values, ..._notes.values]) {
-      c.dispose();
-    }
+    _pen.dispose();
     super.dispose();
   }
 
+  /// After the page is laid out: moves it so the cell is above the keyboard.
+  void _follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final page = _page1.currentContext?.findRenderObject() as RenderBox?, paper = _paper.currentContext?.findRenderObject() as RenderBox?;
+    if (!mounted || page == null || paper == null) return;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom, cell = _pen.bottom;
+    var up = 0.0;
+    if (_editing && keyboard > 0 && cell != null) {
+      final y = paper.localToGlobal(Offset(0, paper.size.height * cell), ancestor: page).dy;
+      up = max(0, y - (page.size.height - keyboard - 96));
+    }
+    if ((up - _up).abs() > 1) setState(() => _up = up);
+  });
+
+  void _write(String key, bool note) {
+    _edit();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _pen.write(key, note); });
+  }
+
+  void _cancel() {
+    FocusScope.of(context).unfocus();
+    setState(() { _editing = false; error = null; _up = 0; });
+  }
+
   void _edit() {
+    _pen.withNotes = sheet.admin;
     for (final a in activities) {
       final change = _pending && !sheet.admin ? _change!['grades'] as Map : const {};
       final g = change.containsKey(a.key) ? change[a.key] : _savedGrades[a.key];
@@ -276,7 +312,7 @@ class _LectureScreenState extends RecordState<LectureScreen> {
   Future<void> _run(String fn, Map<String, dynamic> p, String done) async {
     dynamic r;
     if (!await _do(() async => r = await api.call(fn, {..._where, ...p})) || !mounted) return;
-    setState(() => _editing = false);
+    setState(() { _editing = false; _up = 0; });
     toast(context, r == false ? 'This change is not the same any more. Check it again.' : done);
   }
 
@@ -294,67 +330,168 @@ class _LectureScreenState extends RecordState<LectureScreen> {
     }
     FocusScope.of(context).unfocus();
     if (sheet.admin) {
-      if (grades.isEmpty && notes.isEmpty) return setState(() => _editing = false);
+      if (grades.isEmpty && notes.isEmpty) return _cancel();
       return _run('admin_save_sheet', {'p_grades': grades, 'p_notes': notes}, 'Saved');
     }
     if (grades.isNotEmpty) return _run('suggest_grades', {'p_grades': grades}, 'Sent to the admin');
     if (_change != null) return _run('withdraw_grades', {}, 'Change withdrawn');
-    setState(() => _editing = false);
+    _cancel();
   }
 
   Future<void> _decide(bool approve) => _run(
     'admin_decide_grades', {'p_grades': _change!['grades'], 'p_approve': approve}, approve ? 'Approved and saved' : 'Declined');
 
   @override
-  Widget build(BuildContext context) => _page('Lecture $_lecture', () => [
-    if (_change != null && !_editing) _banner(),
-    if (_editing) _table() else ...[
-      RecordPaper(
-        name: sheet.name, studentNo: sheet.studentNo, level: sheet.level.number, number: _lecture, lecture: _saved,
-        change: _pending ? _change!['grades'] as Map : const {}, fresh: _fresh, onDone: () { if (mounted) setState(() => _fresh = null); },
-      ),
-      const SizedBox(height: 14),
-      _total(),
-    ],
-  ], _bottom);
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_editing,
+    onPopInvokedWithResult: (gone, _) { if (!gone) _cancel(); },
+    child: data == null ? _page('Lecture $_lecture', () => const [], () => null) : _view(context),
+  );
+
+  /// Everything on one screen, without scrolling: the paper takes the room that is left.
+  Widget _view(BuildContext context) {
+    final bar = _bottom(), top = MediaQuery.paddingOf(context).top, keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final typing = _editing && keyboard > 0, canWrite = !_editing && !_busy && _fresh == null && (sheet.admin || !sheet.closed);
+    if (typing || _up > 0) _follow();
+    final wrong = error == null ? null : Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: warn, fontWeight: FontWeight.w600));
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: Stack(key: _page1, fit: StackFit.expand, children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180), curve: Curves.easeOut, transform: Matrix4.translationValues(0, -_up, 0),
+          child: Stack(fit: StackFit.expand, children: [
+            Positioned(top: 0, left: 0, right: 0, child: Curtains(height: top + 96)),
+            SafeArea(
+              maintainBottomViewPadding: true,
+              child: Column(children: [
+                SizedBox(
+                  height: 58,
+                  child: Row(children: [
+                    const SizedBox(width: 12),
+                    const RoundBack(),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(children: [const Hat(width: 40), const SizedBox(width: 10), Text('Lecture $_lecture', style: title(26))]),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 56),
+                  ]),
+                ),
+                if (_change != null && !_editing) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: _banner()),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Center(
+                      child: RecordPaper(
+                        key: _paper,
+                        name: sheet.name, studentNo: sheet.studentNo, level: sheet.level.number, number: _lecture, lecture: _shown,
+                        change: _pending ? _change!['grades'] as Map : const {}, fresh: _fresh, onDone: () { if (mounted) setState(() => _fresh = null); },
+                        edit: _editing ? _pen : null, onCell: (note) => canWrite && (sheet.admin || !note) ? _write : null,
+                        onHole: canWrite && sheet.admin ? (id) => _repair(id, _saved['holes'][id]['points'] as int) : null,
+                      ),
+                    ),
+                  ),
+                ),
+                if (sheet.admin || !sheet.closed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 16, right: 16),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(_editing ? '' : sheet.admin ? lostIn(_shown) > 0 ? 'Tap a grade or a note to change it, or a hole to remove it' : 'Tap a grade or a note to change it' : 'Tap a grade to change it', style: const TextStyle(fontSize: 13, color: soft))),
+                  ),
+                Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _total()),
+                if (wrong != null && !typing) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: wrong),
+                Padding(padding: EdgeInsets.fromLTRB(16, bar == null ? 0 : 10, 16, 12), child: bar == null ? null : SizedBox(width: double.infinity, child: typing ? const SizedBox(height: 52) : bar)),
+              ]),
+            ),
+          ]),
+        ),
+        if (typing)
+          Positioned(
+            left: 0, right: 0, bottom: keyboard,
+            child: Material(
+              color: card,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (wrong != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: wrong),
+                  bar!,
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
 
   Future<void> _makeHole() async {
     final points = await askHole(context);
     if (points == null || !mounted) return;
     final id = '${DateTime.now().millisecondsSinceEpoch}', at = freeSpots(holesFor(points), _saved, Random());
-    // Named before it is saved, so it first appears under the pen.
-    setState(() => _fresh = id);
-    await _holes({id: {'points': points, 'at': at}}, '$points points taken off');
-    if (mounted && (_saved['holes'] as Map?)?[id] == null) setState(() => _fresh = null); // it was not saved
+    // The pen comes at once; it does not wait for the internet.
+    final hole = {'points': points, 'at': at};
+    setState(() { _fresh = id; _making[id] = hole; });
+    await _holes({id: hole}, '$points points taken off');
+    if (!mounted) return;
+    setState(() {
+      _making.remove(id);
+      if ((_saved['holes'] as Map?)?[id] == null) _fresh = null; // it was not saved
+    });
   }
 
   Future<void> _holes(Map<String, dynamic> holes, String done) => _run('admin_save_sheet', {'p_grades': <String, dynamic>{}, 'p_notes': <String, dynamic>{}, 'p_holes': holes}, done);
 
   Widget _total() {
-    final holes = _saved['holes'] as Map? ?? const {};
-    const line = TextStyle(fontSize: 16);
+    final lost = lostIn(_shown);
     return _Box(
-      child: Column(children: [
-        if (holes.isNotEmpty) ...[
-          Row(children: [const Expanded(child: Text('Grades', style: line)), Text(gradeText(gradesTotal(_saved)), style: line.copyWith(fontWeight: FontWeight.w700))]),
-          for (final e in holes.entries)
-            Padding(
-              padding: EdgeInsets.only(top: sheet.admin ? 0 : 10),
-              child: Row(children: [
-                const Expanded(child: Text('Hole', style: line)),
-                if (sheet.admin) TextButton(onPressed: _busy ? null : () => _repair('${e.key}', e.value['points'] as int), child: const Text('Remove')),
-                const SizedBox(width: 8),
-                Text('−${e.value['points']}', style: line.copyWith(fontWeight: FontWeight.w700, color: warn)),
-              ]),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: SizedBox(
+        height: 44,
+        child: Row(children: [
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('Lecture total', style: title(17)))),
+          if (lost > 0)
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: TextButton(
+                onPressed: _busy ? null : _showHoles, style: TextButton.styleFrom(foregroundColor: warn, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                child: FittedBox(child: Row(children: [Text('Holes −$lost'), const Icon(Icons.expand_more, size: 20)])),
+              )),
             ),
-          const Divider(color: cardLine, height: 24),
-        ],
-        Row(children: [
-          Expanded(child: Text('Lecture total', style: title(17))),
-          Text(gradeText(pointsIn({'$_lecture': _saved})), style: title(26, gold)),
+          const SizedBox(width: 8),
+          FittedBox(child: Text(gradeText(pointsIn({'$_lecture': _shown})), style: title(26, gold))),
         ]),
-      ]),
+      ),
     );
+  }
+
+  /// Each hole with its points; an admin can remove one.
+  Future<void> _showHoles() async {
+    const line = TextStyle(fontSize: 16);
+    final gone = await showModalBottomSheet<MapEntry>(
+      context: context, backgroundColor: card, isScrollControlled: true, showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Holes', style: title(22, gold)),
+            const SizedBox(height: 14),
+            Row(children: [const Expanded(child: Text('Grades', style: line)), Text(gradeText(gradesTotal(_saved)), style: line.copyWith(fontWeight: FontWeight.w700))]),
+            for (final e in (_saved['holes'] as Map).entries)
+              Padding(
+                padding: EdgeInsets.only(top: sheet.admin ? 0 : 10),
+                child: Row(children: [
+                  const Expanded(child: Text('Hole', style: line)),
+                  if (sheet.admin) TextButton(onPressed: () => Navigator.pop(c, e), child: const Text('Remove')),
+                  const SizedBox(width: 8),
+                  Text('−${e.value['points']}', style: line.copyWith(fontWeight: FontWeight.w700, color: warn)),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (gone != null && mounted) await _repair('${gone.key}', gone.value['points'] as int);
   }
 
   Future<void> _repair(String id, int points) async {
@@ -367,9 +504,9 @@ class _LectureScreenState extends RecordState<LectureScreen> {
         ? (sheet.admin ? 'The student asked for these changes.' : 'Your changes are waiting for the admin to approve them.')
         : (sheet.admin ? 'You declined the last change.' : 'The admin did not approve your last change.');
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 8),
       child: _Box(
-        color: wine, line: wineLine,
+        color: wine, line: wineLine, padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(text, style: const TextStyle(fontSize: 15, height: 1.4)),
           if (sheet.admin && _pending)
@@ -391,75 +528,10 @@ class _LectureScreenState extends RecordState<LectureScreen> {
     );
   }
 
-  /// The same rows with room to type.
-  Widget _table() => _Box(
-    padding: EdgeInsets.zero,
-    child: Column(children: [
-      Container(
-        color: const Color(0xFF3A1D29), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(children: [
-          Expanded(child: Text('Activity', style: title(15, gold))),
-          Text('Grade', style: title(15, gold)),
-        ]),
-      ),
-      for (final (i, a) in activities.indexed) ...[
-        if (i > 0) const Divider(color: cardLine, height: 1),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 13, 16, 13), child: _row(a)),
-      ],
-    ]),
-  );
-
-  Widget _row(Activity a) {
-    final note = _savedNotes[a.key] as String?;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Icon(a.icon, color: gold, size: 26),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(a.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            if (a.max != null) Text('out of ${a.max}', style: const TextStyle(fontSize: 13, color: soft)),
-          ]),
-        ),
-        const SizedBox(width: 10),
-        SizedBox(
-          width: 92,
-          child: TextField(
-            controller: _grades[a.key], textAlign: TextAlign.center, style: inputStyle.copyWith(fontWeight: FontWeight.w700),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true), textInputAction: TextInputAction.next, maxLength: 6,
-            decoration: InputDecoration(counterText: '', hintText: '–', isDense: true, semanticCounterText: '${a.name} grade'),
-          ),
-        ),
-      ]),
-      if (sheet.admin)
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: TextField(
-            controller: _notes[a.key], style: inputStyle.copyWith(fontSize: 15), minLines: 1, maxLines: 4, maxLength: 300,
-            decoration: const InputDecoration(hintText: 'Teacher note', counterText: '', isDense: true),
-          ),
-        )
-      else if (note != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8, left: 40),
-          child: Text(note, style: const TextStyle(fontSize: 14, height: 1.45, color: soft)),
-        ),
-    ]);
-  }
-
   Widget? _bottom() {
-    if (sheet.closed && !sheet.admin) return null;
-    if (!_editing && !sheet.admin) return FilledButton(onPressed: _busy ? null : _edit, child: const Text('Edit grades'));
-    if (!_editing) {
-      final waiting = _busy || _fresh != null;
-      return Row(children: [
-        Expanded(child: OutlinedButton(onPressed: waiting ? null : _makeHole, child: const Text('Make a hole'))),
-        const SizedBox(width: 10),
-        Expanded(child: FilledButton(onPressed: waiting ? null : _edit, child: const FittedBox(child: Text('Edit grades')))),
-      ]);
-    }
+    if (!_editing) return sheet.admin ? OutlinedButton(onPressed: _busy || _fresh != null ? null : _makeHole, child: const Text('Make a hole')) : null;
     return Row(children: [
-      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => setState(() { _editing = false; error = null; }), child: const Text('Cancel'))),
+      Expanded(child: OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Cancel'))),
       const SizedBox(width: 10),
       Expanded(flex: 2, child: FilledButton(onPressed: _busy ? null : _save, child: Text(sheet.admin ? 'Save' : 'Send for approval'))),
     ]);
