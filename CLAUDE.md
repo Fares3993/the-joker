@@ -91,6 +91,10 @@ One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib
 Students write the two singers' names in a song; kept on the phone (`saveSingers`), an empty one falls back to the admin's.
 
 ## Joker Rush
-The fourth part of a lecture (`lib/rush.dart`): words with their Arabic meaning in the lecture doc as `rush.page` = {words: [{en, ar}], made}. 3 seconds to answer, then the answer
+The fourth part of a lecture (`lib/rush.dart`): words with their Arabic meaning in the lecture doc as `rush.page` = {words: [{en, ar}], all, made}. 3 seconds to answer, then the answer
 shows by itself; no grades. Order and language are random each time, never alternating (the owner asked for no pattern). The questions are in both languages, so Arabic is allowed there.
-`assets/meanings.txt` fills in common words for the admin (`en=ar|...`), who can correct them.
+The admin writes both languages; the app never guesses a meaning (the owner asked). `all` is what the admin wrote; `words`, for students, leaves out what any
+lecture before it has, in all levels, in the order of the course. `tidyRush` puts every lecture right after a change of words, levels or lecture counts.
+
+## Without internet
+`_fetchLectures` in `offline.dart` puts the record and every lecture of a student's open levels on the phone after the status is read, at most every 6 hours, so pages work before they were ever opened. Videos and sounds are not fetched ahead.

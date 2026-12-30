@@ -2267,6 +2267,106 @@ void main() {
     expect(same / 5500, inInclusiveRange(.46, .54), reason: 'the last language says nothing about the next');
   });
 
+  test('words are read however they were typed or pasted', () {
+    List<String> read(String s) => [for (final w in readRush(s).$1) '${w.en}|${w.ar}'];
+    expect(read('Dog = كلب'), ['Dog|كلب']);
+    expect(read('dog كلب\ncat: قطة\nbig house\tبيت كبير'), ['Dog|كلب', 'Cat|قطة', 'Big house|بيت كبير']);
+    expect(read('dog = كلب, cat = قطة، bird طائر'), ['Dog|كلب', 'Cat|قطة', 'Bird|طائر']);
+    expect(read('1- ice-cream - آيس كريم\n2) house = بيت، منزل'), ['Ice-cream|آيس كريم', 'House|بيت، منزل']);
+    expect(read('كلب = dog\nقطة cat'), ['Dog|كلب', 'Cat|قطة']);
+    expect(read('dog, get up'), ['Dog|', 'Get up|']);
+    expect(read("don't = لا تفعل"), ["Don't|لا تفعل"]);
+    expect(readRush('\n قلم \n').$2, ['قلم']);
+  });
+
+  test('a word stays only in the first lecture that has it, in all levels', () async {
+    final b = FakeBackend()..role = 'admin';
+    b.course = withLectures(withLectures(defaultCourse(), 1, 3), 2, 2);
+    // Level 2 is before level 1 on the server's list; the course decides.
+    Future<void> write(int level, int lecture, String words) async {
+      final all = [for (final w in words.split(' ')) {'en': w, 'ar': 'معنى'}];
+      await b.call('admin_save_scene', {'p_level': level, 'p_lecture': lecture, 'p_kind': 'rush', 'p_id': 'page', 'p_scene': {'words': all, 'all': all, 'made': 1}});
+      await tidyRush(b);
+    }
+    String has(int level, int lecture) => [for (final w in b.lectures['$level $lecture']!['rush']['page']['words'] as List) w['en']].join(' ');
+    await write(2, 1, 'dog fish Sun');
+    await write(1, 1, 'Dog Cat');
+    await write(1, 2, 'cat Bird');
+    await write(1, 3, 'DOG bird Lion');
+    await write(2, 2, 'lion sun Moon');
+    expect([has(1, 1), has(1, 2), has(1, 3), has(2, 1), has(2, 2)], ['Dog Cat', 'Bird', 'Lion', 'fish Sun', 'Moon']);
+    // An old lecture changes: the ones after it follow.
+    await write(1, 1, 'Dog Cat Moon');
+    expect(has(2, 2), '');
+    // A word that is gone from the first comes back in the next that had it.
+    await write(1, 1, 'Fish');
+    expect([has(1, 2), has(1, 3), has(2, 1), has(2, 2)], ['cat Bird', 'DOG Lion', 'Sun', 'Moon']);
+    // Level 1 is deleted, then back.
+    final course = b.course!;
+    b.course = withoutLevel(course, 1, DateTime.now());
+    await tidyRush(b);
+    expect([has(2, 1), has(2, 2)], ['dog fish Sun', 'lion Moon']);
+    b.course = withLevelBack(b.course!, 1);
+    await tidyRush(b);
+    expect([has(2, 1), has(2, 2)], ['Sun', 'Moon']);
+    expect(await tidyRush(b), 0, reason: 'nothing left to do');
+  });
+
+  testWidgets('a student plays Joker Rush without internet in a lecture never opened', (t) async {
+    final b = _Net()..role = 'student'..state = 'active'..name = 'Ahmed Samir Ali'..levels = [1, 2];
+    b.course = withLectures(withLectures(withLectures(defaultCourse(), 1, 2), 2, 1), 3, 1);
+    final words = [{'en': 'Dog', 'ar': 'كلب'}];
+    for (final k in ['1 1', '1 2', '2 1', '3 1']) { b.lectures[k] = {'rush': {'page': {'words': words, 'all': words, 'made': 1}}}; }
+    String? disk;
+    OfflineBackend app() => OfflineBackend(b, probe: () async => b.up, read: () async => disk, write: (s) async => disk = s);
+    await start(t, app());
+    await settle(t);
+    expect(b.calls.where((c) => c == 'lecture').length, 3, reason: 'only the open levels');
+    await t.pump(const Duration(seconds: 50));
+    await settle(t);
+    expect(b.calls.where((c) => c == 'lecture').length, 3, reason: 'not again and again');
+    await end(t);
+    b.up = false;
+    await start(t, app());
+    await t.tap(find.text('Roots'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Lecture 2'), 100, scrollable: find.descendant(of: find.byType(LevelScreen), matching: find.byType(Scrollable)).first);
+    await t.tap(find.text('Lecture 2'));
+    await settle(t);
+    await t.ensureVisible(find.text('Joker Rush'));
+    await t.tap(find.text('Joker Rush'));
+    await settle(t);
+    await t.tap(find.text('Start'));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('1 of 1'), findsOneWidget);
+    for (var i = 0; i < 40; i++) {
+      await t.pump(const Duration(milliseconds: 160));
+    }
+    expect(find.text('You practiced 1 word.'), findsOneWidget);
+    await end(t);
+  });
+
+  testWidgets('without internet an admin adds words, and they are compared as well', (t) async {
+    final b = _Net()..role = 'admin';
+    b.course = withLectures(defaultCourse(), 1, 2);
+    final app = OfflineBackend(b, probe: () async => b.up, read: () async => null, write: (_) async {});
+    Future<void> write(int lecture, List<String> words) async {
+      final all = [for (final w in words) {'en': w, 'ar': 'معنى'}];
+      await app.call('admin_save_scene', {'p_level': 1, 'p_lecture': lecture, 'p_kind': 'rush', 'p_id': 'page', 'p_scene': {'words': all, 'all': all, 'made': 1}});
+      await tidyRush(app);
+    }
+    await write(2, ['Dog', 'Sun']);
+    b.up = false;
+    await write(1, ['Dog']);
+    expect((await allRush(app)).map((l) => rushWords(l.page).length), [1, 1]);
+    expect((b.lectures['1 2']!['rush']['page']['words'] as List).length, 2, reason: 'not sent yet');
+    b.up = true;
+    await t.pump(const Duration(seconds: 20));
+    await settle(t);
+    expect((b.lectures['1 2']!['rush']['page']['words'] as List).single['en'], 'Sun');
+    app.close();
+  });
+
   testWidgets('an admin writes the words of Joker Rush, a student practices them', (t) async {
     addTearDown(t.view.reset);
     t.view
@@ -2284,28 +2384,30 @@ void main() {
     }
     await open(false);
     expect(find.text('Nothing here yet.'), findsOneWidget);
+    // Lecture 1 has a word already.
+    b.lectures['1 1'] = {'rush': {'page': {'words': [{'en': 'Cat', 'ar': 'قطة'}], 'all': [{'en': 'Cat', 'ar': 'قطة'}], 'made': 1}}};
     await open(true);
-    await t.runAsync(knownMeanings);
     await t.tap(find.text('Add words'));
     await settle(t);
-    await t.enterText(find.byType(TextField).first, 'dog, Teacher, good morning, كلب, blorb, dog, garden = جنينة');
-    await t.tap(find.text('Add'));
+    await t.enterText(find.byType(TextField).first, 'dog = كلب\nTeacher مدرس\n1. good morning - صباح الخير\nقلم\nCAT = قط\nblorb\nDOG = جرو\nجنينة garden');
+    await t.tap(find.text('Add to the list'));
     await settle(t);
-    expect(find.text('Use English letters only.'), findsOneWidget);
-    expect(find.text('5 words. Check each meaning.'), findsOneWidget);
-    for (final m in ['كلب', 'مدرس', 'صباح الخير', 'جنينة']) {
-      expect(find.widgetWithText(TextField, m), findsWidgets);
-    }
+    expect(find.text('Write each word in English with its meaning in Arabic.'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField).first).controller!.text, 'قلم');
+    expect(find.text('5 words'), findsOneWidget, reason: 'dog once, and no cat');
     await t.enterText(find.byType(TextField).first, '');
     await t.tap(find.text('Save for students'));
     await settle(t);
     expect(find.text('Write the meaning of “Blorb” in Arabic.'), findsOneWidget);
-    expect(b.lectures, isEmpty);
+    expect(b.lectures['1 2'], null);
     FocusManager.instance.primaryFocus?.unfocus();
     await settle(t);
     await shot(t, '84-rush-editor');
     await t.tap(find.byTooltip('Remove Blorb'));
     await settle(t);
+    await t.scrollUntilVisible(find.text('Lecture 1'), 100, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Taken out: 1 word'), findsOneWidget);
+    await shot(t, '89-rush-taken-out');
     await t.tap(find.text('Save for students'));
     await settle(t);
     final page = b.lectures['1 2']!['rush']['page'] as Map;

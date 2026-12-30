@@ -167,6 +167,16 @@ class FirebaseBackend implements Backend {
         return _sheet(uid!, p['p_level']);
       case 'lecture':
         return (await _lecture(p).get(_online)).data() ?? <String, dynamic>{};
+      case 'admin_rush':
+        final course = await _course();
+        final found = await Future.wait([
+          for (final l in levelsOf(course))
+            _db.collection('content').doc('${l.id}').collection('lectures').get(_online).then((all) => [
+              for (final d in all.docs)
+                if (d.data()['rush']?['page'] case final Map page when (int.tryParse(d.id) ?? 99) <= lectureCount(course, l.id)) {'level': l.id, 'lecture': int.parse(d.id), 'page': page},
+            ]),
+        ]);
+        return [for (final f in found) ...f];
       // 'videos' held YouTube links in 1.1.6; nothing reads it now.
       case 'admin_save_scene':
         return _lecture(p).set({p['p_kind'] ?? 'scenes': {p['p_id']: p['p_scene']}, 'videos': FieldValue.delete()}, SetOptions(merge: true));

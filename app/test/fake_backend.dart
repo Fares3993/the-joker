@@ -129,6 +129,11 @@ class FakeBackend implements Backend {
         course = withLectures(course ?? defaultCourse(), p['p_level'], p['p_count']);
       case 'lecture':
         return lectures['${p['p_level']} ${p['p_lecture']}'] ?? <String, dynamic>{};
+      case 'admin_rush':
+        return [
+          for (final MapEntry(:key, :value) in lectures.entries)
+            if (value['rush']?['page'] case final Map page) {'level': int.parse(key.split(' ').first), 'lecture': int.parse(key.split(' ').last), 'page': page},
+        ];
       case 'admin_add_media':
         media['${p['p_id']}_${p['p_part']}'] = p['p_bytes'];
       case 'media':

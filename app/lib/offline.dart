@@ -37,7 +37,7 @@ class OfflineBackend implements Backend {
   };
   static const _reads = {
     'check_update', 'my_status', 'admin_requests', 'admin_users', 'admin_blocks',
-    'admin_releases', 'admin_latest_build', 'admin_settings', 'course', 'sheet', 'ranking', 'lecture',
+    'admin_releases', 'admin_latest_build', 'admin_settings', 'course', 'sheet', 'ranking', 'lecture', 'admin_rush',
   };
   static const _patience = Duration(seconds: 12);
 
@@ -127,6 +127,7 @@ class OfflineBackend implements Backend {
         if (uid == userId) {
           if (fn == 'my_status' && fresh['state'] != 'admin') _cache.removeWhere((k, _) => k.startsWith('$uid admin_'));
           _keep(key, fresh);
+          if (fn == 'my_status' && fresh['state'] == 'active') unawaited(_fetchLectures(uid!, _copy(fresh)));
         }
         return _overlay(fn, _copy(fresh), p);
       } catch (e) {
@@ -138,6 +139,35 @@ class OfflineBackend implements Backend {
     if (_cache.containsKey(key)) return _overlay(fn, _copy(_cache[key]), p);
     if (fn == 'check_update') return null;
     throw TimeoutException('offline');
+  }
+
+  /// When each lecture was last fetched without being opened.
+  final _fetched = <String, DateTime>{};
+  bool _fetching = false;
+
+  /// Everything a student may open is on the phone before they open it, so it works without internet from the first time.
+  Future<void> _fetchLectures(String uid, _Doc status) async {
+    if (_fetching) return;
+    _fetching = true;
+    try {
+      final course = status['course'] as Map? ?? defaultCourse();
+      for (final l in levelsOf(course).where((l) => openLevels(status).contains(l.id))) {
+        // The level's own page first (it needs the record), then each lecture.
+        for (var n = 0; n <= lectureCount(course, l.id); n++) {
+          final key = n == 0 ? '$uid sheet $uid ${l.id}' : '$uid lecture ${l.id} $n', last = _fetched[key];
+          if (last != null && DateTime.now().difference(last) < const Duration(hours: 6)) continue;
+          if (_closed || _offline || uid != userId) return;
+          final fresh = await (n == 0 ? _inner.call('sheet', {'p_user_id': uid, 'p_level': l.id}) : _inner.call('lecture', {'p_level': l.id, 'p_lecture': n})).timeout(_patience);
+          if (_closed || uid != userId) return;
+          _keep(key, fresh);
+          _fetched[key] = DateTime.now();
+        }
+      }
+    } catch (_) {
+      // The next look at the status goes on where this stopped.
+    } finally {
+      _fetching = false;
+    }
   }
 
   // ---------- connection ----------
@@ -273,6 +303,9 @@ class OfflineBackend implements Backend {
           if (p['p_level'] == asked['p_level']) d['count'] = p['p_count'];
         case ('lecture', 'admin_save_scene' || 'admin_delete_scene') when p['p_level'] == asked['p_level'] && p['p_lecture'] == asked['p_lecture']:
           mergeScene(d, p['p_id'], op['fn'] == 'admin_save_scene' ? _copy(p['p_scene']) : null, p['p_kind']);
+        case ('admin_rush', 'admin_save_scene' || 'admin_delete_scene') when p['p_kind'] == 'rush':
+          (d as List).removeWhere((r) => r['level'] == p['p_level'] && r['lecture'] == p['p_lecture']);
+          if (op['fn'] == 'admin_save_scene') d.add({'level': p['p_level'], 'lecture': p['p_lecture'], 'page': _copy(p['p_scene'])});
         case ('admin_requests', 'admin_decide_grades'):
           (d['grades'] as List?)?.removeWhere((g) => g['user_id'] == uid && g['level'] == p['p_level'] && g['lecture'] == p['p_lecture']);
         case ('sheet', _) when uid == asked['p_user_id'] && p['p_level'] == asked['p_level']:

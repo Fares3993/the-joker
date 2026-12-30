@@ -10,6 +10,7 @@ import 'level.dart';
 import 'sheet.dart';
 import 'student.dart';
 import 'theme.dart';
+import 'rush.dart' show tidyRush;
 import 'update.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -606,7 +607,11 @@ class _LevelsState extends _TabState<_Levels, Json> {
   @override
   Future<Json> fetch() async => Json.from(await api.call('course'));
 
-  Future<void> _save(Json course, String done) => act(() => api.call('admin_set_course', {'p_course': course}), done);
+  Future<void> _save(Json course, String done) => act(() async {
+    await api.call('admin_set_course', {'p_course': course});
+    // Levels that come, go or move change which lecture has a word first.
+    tidyRush(api).ignore();
+  }, done);
 
   /// Adds a level, or changes [old].
   Future<void> _edit(Json data, [Json? old]) async {
@@ -721,7 +726,10 @@ class _LevelPageState extends _TabState<_LevelPage, Json> {
   @override
   Future<Json> fetch() async => Json.from(await api.call('course'));
 
-  Future<void> _setCount(int n) => act(() => api.call('admin_set_lectures', {'p_level': widget.level.id, 'p_count': n}));
+  Future<void> _setCount(int n) => act(() async {
+    await api.call('admin_set_lectures', {'p_level': widget.level.id, 'p_count': n});
+    tidyRush(api).ignore();
+  });
 
   Future<void> _remove(int n) async {
     if (await confirm(context, 'Remove lecture $n?', 'It goes for every student in $name. A student who already has grades in it keeps them.', 'Remove')) await _setCount(n - 1);
