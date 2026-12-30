@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:the_joker/backend.dart';
 import 'package:the_joker/conversation.dart';
 import 'package:the_joker/theme.dart';
 
@@ -14,6 +15,13 @@ Future<void> main() async {
   final key = GlobalKey<NavigatorState>();
   runApp(MaterialApp(navigatorKey: key, theme: jokerTheme(), home: const Scaffold()));
   WidgetsBinding.instance.addPostFrameCallback((_) async {
+    debugPrint('TRY last crash: ${await Device.lastCrash()}');
+    // The last step alone, as the ones before it are slow on an emulator.
+    final made = '${(await getTemporaryDirectory()).path}/try.m4a', pcm = File('${(await getTemporaryDirectory()).path}/scene/music.pcm');
+    if (await pcm.exists()) {
+      await Device.writeSound(pcm.path, 44100, made);
+      debugPrint('TRY sound file: ${await File(made).length()} bytes');
+    }
     for (final song in [true, false]) {
       final p = await key.currentState!.push(MaterialPageRoute<Prepared>(builder: (_) => PrepareScreen(path, song: song)));
       debugPrint('TRY song: $song, ${watch.elapsed}, memory ${ProcessInfo.maxRss ~/ 1000000} MB, video ${p?.size}, music ${p?.music == null ? null : File(p!.music!).lengthSync()}');

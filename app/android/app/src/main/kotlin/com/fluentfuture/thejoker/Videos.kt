@@ -41,7 +41,8 @@ object Videos {
         thread {
             try {
                 val value = work()
-                activity.runOnUiThread { result.success(value) }
+                // Flutter cannot take Unit: sending it closes the app.
+                activity.runOnUiThread { result.success(if (value == Unit) null else value) }
             } catch (e: Throwable) {
                 activity.runOnUiThread { result.error("native", e.message, null) }
             }
