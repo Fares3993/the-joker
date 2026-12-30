@@ -1,7 +1,7 @@
 {
- "version_code": 27,
- "version_name": "1.2.2",
- "notes": "New Performance part in lectures: sing a song together and choose your lines, with a cartoon that follows the words",
- "sha256": "d80d1e779864cfe46167feac8add908831dfd8cb797ef0e480d544bdfe569f98",
- "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.2.apk"
+ "version_code": 29,
+ "version_name": "1.2.4",
+ "notes": "Honor board with the top three students. Adding a song no longer closes the app. Holes without points.",
+ "sha256": "5361ad5fb2f032343c940380dc41d03b488b129ae2821228bbe39aeb6b92e261",
+ "url": "https://raw.githubusercontent.com/Fares3993/the-joker/apk/The-Joker-1.2.4.apk"
 }
