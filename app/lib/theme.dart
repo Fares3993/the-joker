@@ -112,11 +112,11 @@ class Hat extends StatelessWidget {
   const Hat({super.key, required this.width});
   final double width;
   @override
-  Widget build(BuildContext context) => SizedBox(width: width, height: width * .75, child: const CustomPaint(painter: _HatPainter()));
+  Widget build(BuildContext context) => SizedBox(width: width, height: width * .75, child: const CustomPaint(painter: HatPainter()));
 }
 
-class _HatPainter extends CustomPainter {
-  const _HatPainter();
+class HatPainter extends CustomPainter {
+  const HatPainter();
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 200);
@@ -135,7 +135,7 @@ class _HatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HatPainter old) => false;
+  bool shouldRepaint(HatPainter old) => false;
 }
 
 /// The top of a page with room for it: curtains, the hat, and the page's name.

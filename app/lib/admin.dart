@@ -606,8 +606,7 @@ class _LevelsState extends _TabState<_Levels, Json> {
   @override
   Future<Json> fetch() async => Json.from(await api.call('course'));
 
-  Future<void> _save(int last, List<Json> items, String done) =>
-      act(() => api.call('admin_set_course', {'p_course': {'last': last, 'items': items}}), done);
+  Future<void> _save(Json course, String done) => act(() => api.call('admin_set_course', {'p_course': course}), done);
 
   /// Adds a level, or changes [old].
   Future<void> _edit(Json data, [Json? old]) async {
@@ -616,45 +615,90 @@ class _LevelsState extends _TabState<_Levels, Json> {
     );
     if (made == null) return;
     final items = _list(data['items']);
-    if (old != null) return _save(data['last'], [for (final l in items) l['id'] == old['id'] ? {...l, ...made} : l], 'Level saved');
+    if (old != null) return _save({...data, 'items': [for (final l in items) l['id'] == old['id'] ? {...l, ...made} : l]}, 'Level saved');
     // A deleted level's ID is never used again, or its old grades would come back.
     final id = (data['last'] as int) + 1;
-    await _save(id, [...items, {'id': id, ...made}], 'Level added. Open it for students in Students.');
+    await _save({...data, 'last': id, 'items': [...items, {'id': id, ...made}]}, 'Level added. Open it for students in Students.');
   }
 
-  Future<void> _delete(Json data, Json level) async {
-    if (!await confirm(context, 'Delete ${level['name']}?', 'It disappears for every student, with the grades in it. The levels after it move up by one.', 'Delete')) return;
-    await _save(data['last'], [for (final l in _list(data['items'])) if (l['id'] != level['id']) l], 'Level deleted');
+  Future<void> _delete(Json data, Level l) async {
+    if (!await confirm(context, 'Delete ${l.name}?', 'It disappears for every student, with the grades in it. The levels after it move up by one. For ${keepDeleted.inDays} days you can bring it back with everything in it.', 'Delete')) return;
+    await _save(withoutLevel(data, l.id, DateTime.now()), 'Level deleted. You can bring it back for ${keepDeleted.inDays} days.');
+  }
+
+  Future<T?> _sheet<T>(String name, List<Widget> Function(BuildContext) children) => showModalBottomSheet<T>(
+    context: context, isScrollControlled: true, backgroundColor: card, useSafeArea: true,
+    builder: (c) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(name, style: title(24, gold)),
+          const SizedBox(height: 10),
+          ...children(c),
+        ]),
+      ),
+    ),
+  );
+
+  /// What a long press on a level offers.
+  Future<void> _options(Json data, Level l) async {
+    final delete = await _sheet<bool>(l.name, (c) => [
+      for (final (text, icon, color, value) in [('Edit level', Icons.edit_outlined, gold, false), ('Delete level', Icons.delete_outline, warn, true)])
+        ListTile(
+          contentPadding: EdgeInsets.zero, leading: Icon(icon, color: color), title: Text(text, style: const TextStyle(fontSize: 17)),
+          onTap: () => Navigator.pop(c, value),
+        ),
+    ]);
+    if (delete == null || !mounted) return;
+    await (delete ? _delete(data, l) : _edit(data, _list(data['items'])[l.number - 1]));
+  }
+
+  Future<void> _bin(Json data) async {
+    final now = DateTime.now();
+    final back = await _sheet<Json>('Deleted levels', (c) => [
+      const Text('Bring a level back with its lectures and grades.', style: TextStyle(fontSize: 15, height: 1.5, color: soft)),
+      const SizedBox(height: 8),
+      for (final l in deletedLevels(data, now))
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset(pictureAsset(l['picture'] ?? ''), width: 62, height: 46, fit: BoxFit.cover, excludeFromSemantics: true)),
+          title: Text(l['name'], style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          subtitle: Text(switch (daysLeft(l, now)) { 1 => 'Last day', final n => '$n days left' }, style: const TextStyle(color: soft)),
+          trailing: TextButton(onPressed: () => Navigator.pop(c, l), child: const Text('Restore')),
+        ),
+    ]);
+    if (back != null && mounted) await _save(withLevelBack(data, back['id']), '${back['name']} is back');
   }
 
   @override
   Widget content(Json data) {
-    final items = _list(data['items']);
+    final levels = levelsOf(data), deleted = deletedLevels(data, DateTime.now()).length;
     return page([
-      FilledButton.icon(onPressed: working ? null : () => _edit(data), icon: const Icon(Icons.add, color: ink), label: const Text('Add level')),
-      const SizedBox(height: 14),
-      if (items.isEmpty) const _Empty('No levels', 'Add the first one.'),
-      for (final l in levelsOf(data))
+      if (levels.isEmpty)
+        const _Empty('No levels', 'Add the first one.')
+      else
+        const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: Text('Press and hold a level to edit or delete it.', style: TextStyle(fontSize: 14, color: soft)),
+        ),
+      for (final l in levels)
         LevelCard(
           l,
           onTap: () async {
             await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _LevelPage(api, l)));
             if (mounted) await load();
           },
+          onLongPress: working ? null : () => _options(data, l),
           goal: Text(
             [if (l.goal != null) '${l.goal} points to pass', switch (lectureCount(data, l.id)) { 0 => 'No lectures yet', 1 => '1 lecture', final n => '$n lectures' }].join('\n'),
             style: const TextStyle(fontSize: 14, height: 1.5, color: soft),
           ),
-          side: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            for (final (tip, icon, color, act) in [
-              ('Edit ${l.name}', Icons.edit_outlined, gold, () => _edit(data, items[l.number - 1])),
-              ('Delete ${l.name}', Icons.delete_outline, warn, () => _delete(data, items[l.number - 1])),
-            ])
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: CircleAvatar(radius: 24, backgroundColor: const Color(0xD9170B12), child: IconButton(tooltip: tip, icon: Icon(icon, color: color), onPressed: working ? null : act)),
-              ),
-          ]),
+        ),
+      FilledButton.icon(onPressed: working ? null : () => _edit(data), icon: const Icon(Icons.add, color: ink), label: const Text('Add level')),
+      if (deleted > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: TextButton.icon(onPressed: working ? null : () => _bin(data), icon: const Icon(Icons.restore), label: Text('Deleted levels ($deleted)')),
         ),
     ]);
   }

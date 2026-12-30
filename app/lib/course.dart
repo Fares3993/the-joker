@@ -80,6 +80,45 @@ Map<String, dynamic> withLectures(Map course, int id, int count) => {
 int lectureCount(Map course, int id) =>
     (course['items'] as List).where((l) => l['id'] == id).firstOrNull?['lectures'] as int? ?? 0;
 
+/// How long a deleted level can be brought back.
+const keepDeleted = Duration(days: 30);
+
+/// Deleted levels that can still be brought back, the newest first. Everything in a level stays
+/// on the server under its ID, so only its line in the course has to return.
+List<Map<String, dynamic>> deletedLevels(Map course, DateTime now) => [
+  for (final l in (course['deleted'] as List? ?? const []).reversed)
+    if (daysLeft(l, now) > 0) Map<String, dynamic>.from(l),
+];
+
+/// Whole days until a deleted [level] is gone, counting today.
+int daysLeft(Map level, DateTime now) {
+  final left = DateTime.fromMillisecondsSinceEpoch(level['deleted_at']).add(keepDeleted).difference(now);
+  return min(keepDeleted.inDays, (left.inMinutes / Duration.minutesPerDay).ceil());
+}
+
+/// [course] without level [id], which is remembered with its place.
+Map<String, dynamic> withoutLevel(Map course, int id, DateTime now) {
+  final items = course['items'] as List, at = items.indexWhere((l) => l['id'] == id);
+  return {
+    ...course,
+    'items': [for (final l in items) if (l['id'] != id) l],
+    'deleted': [
+      ...deletedLevels(course, now).reversed,
+      if (at >= 0) {...items[at] as Map, 'at': at, 'deleted_at': now.millisecondsSinceEpoch},
+    ],
+  };
+}
+
+/// [course] with the deleted level [id] back in its place.
+Map<String, dynamic> withLevelBack(Map course, int id) {
+  final deleted = course['deleted'] as List? ?? const [], items = [...course['items'] as List];
+  final level = deleted.where((l) => l['id'] == id).firstOrNull as Map?;
+  if (level != null && !items.any((l) => l['id'] == id)) {
+    items.insert(min(level['at'], items.length), {...level}..remove('at')..remove('deleted_at'));
+  }
+  return {...course, 'items': items, 'deleted': [for (final l in deleted) if (l['id'] != id) l]};
+}
+
 /// Adds or changes ([scene]), or removes (null), one scene in what `lecture` returned.
 void mergeScene(Map lecture, String id, Map? scene, [String? kind]) {
   final all = lecture[kind ?? 'scenes'] ??= <String, dynamic>{};

@@ -821,8 +821,25 @@ void main() {
     await t.tap(find.byType(BackButton));
     await settle(t);
     expect(find.textContaining('2 lectures'), findsOneWidget);
-    await t.tap(find.byTooltip('Edit Steps'));
-    await settle(t);
+    // Nothing on the pictures: a long press offers to edit or delete.
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    Future<void> hold(String level, String option) async {
+      await Scrollable.ensureVisible(t.element(find.text(level)), alignment: .5);
+      await settle(t);
+      await t.longPress(find.text(level));
+      await settle(t);
+      if (option == 'Delete level') await shot(t, '57-level-options');
+      await t.tap(find.text(option));
+      await settle(t);
+    }
+
+    Future<void> last(Finder f) async {
+      await t.dragUntilVisible(f, find.byType(CustomScrollView).last, const Offset(0, -400));
+      await t.ensureVisible(f);
+      await settle(t);
+    }
+
+    await hold('Steps', 'Edit level');
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     await t.enterText(find.byType(TextField).first, 'Ladder');
     expect(find.text('Points to pass this level'), findsOneWidget);
@@ -833,11 +850,12 @@ void main() {
     await settle(t);
     expect(find.text('Ladder'), findsOneWidget);
     expect(find.textContaining('150 points to pass'), findsOneWidget);
-    await t.tap(find.byTooltip('Delete Roots'));
-    await settle(t);
+    await hold('Roots', 'Delete level');
     expect(b.course!['items'], hasLength(12), reason: 'asks first');
     await t.tap(find.text('Delete'));
     await settle(t);
+    await last(find.text('Add level'));
+    expect(t.getTopLeft(find.text('Add level')).dy, greaterThan(t.getTopLeft(find.text('Mastery')).dy), reason: 'after the levels');
     await t.tap(find.text('Add level'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'Legend');
@@ -848,6 +866,23 @@ void main() {
     expect(all, hasLength(12));
     expect((all.first.id, all.first.number, all.first.name), (2, 1, 'Ladder'), reason: 'IDs stay when places move');
     expect((all.last.id, all.last.number, all.last.name), (13, 12, 'Legend'), reason: 'a deleted ID is not used again');
+    // The deleted one comes back to its place, with its lectures.
+    await t.pump(const Duration(seconds: 6)); // the message over it goes away
+    await settle(t);
+    await last(find.text('Deleted levels (1)'));
+    await shot(t, '58-levels-end');
+    await t.tap(find.text('Deleted levels (1)'));
+    await settle(t);
+    expect(find.text('30 days left'), findsOneWidget);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await settle(t);
+    await shot(t, '59-deleted-levels');
+    await t.tap(find.text('Restore'));
+    await settle(t);
+    expect([for (final l in levelsOf(b.course).take(2)) (l.id, l.name)], [(1, 'Roots'), (2, 'Ladder')]);
+    expect((levelsOf(b.course).length, lectureCount(b.course!, 1), b.course!['deleted'].length), (13, 2, 0));
+    expect(b.course!['items'][0].keys, isNot(contains('deleted_at')));
+    expect(find.textContaining('Deleted levels'), findsNothing);
     await end(t);
   });
 
@@ -1814,6 +1849,50 @@ void main() {
     expect('${of([50, 80, 80, 20, 50, 50, 5])}', '${[(1, [80, 80]), (2, [50, 50, 50]), (3, [20]), (4, [5])]}');
     expect(of([]), isEmpty);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 111].map(placeText), ['1st place', '2nd place', '3rd place', '4th place', '11th place', '12th place', '13th place', '21st place', '22nd place', '111th place']);
+  });
+
+  testWidgets('the lecture page fits a small phone with large writing', (t) async {
+    t.view
+      ..physicalSize = const Size(640, 1136)
+      ..devicePixelRatio = 2;
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: LessonScreen(FakeBackend(), levelsOf(null).first, 1)));
+    await t.pump();
+    expect(t.takeException(), null);
+    await t.scrollUntilVisible(find.text('Tap a card and hear it'), 200);
+    await t.ensureVisible(find.text('The Joker'));
+    await settle(t);
+    expect(t.takeException(), null);
+    await shot(t, '60-lecture-small');
+    await t.tap(find.text('The Joker'));
+    await settle(t);
+    expect(find.byType(JokerScreen), findsOneWidget);
+  });
+
+  test('a deleted level can come back for 30 days', () {
+    final start = DateTime(2026, 1, 1, 12);
+    DateTime day(num d) => start.add(Duration(minutes: (d * 1440).round()));
+    var c = withoutLevel(withoutLevel(defaultCourse(), 3, start), 12, day(5));
+    expect([for (final l in deletedLevels(c, day(5))) (l['id'], daysLeft(l, day(5)))], [(12, 30), (3, 25)]);
+    expect(deletedLevels(c, day(29.9)), hasLength(2));
+    expect([for (final l in deletedLevels(c, day(30))) l['id']], [12], reason: '30 days are over');
+    // Other changes keep them; the next deletion drops those too old.
+    expect(withLectures(withGoals(c), 1, 4)['deleted'], hasLength(2));
+    expect([for (final l in withoutLevel(c, 1, day(31))['deleted']) l['id']], [12, 1]);
+    // Back in its place, or last when the list is shorter now; twice does nothing more.
+    c = withLevelBack(withLevelBack(c, 3), 3);
+    expect([for (final l in levelsOf(c)) l.id], [for (var i = 1; i < 12; i++) i]);
+    expect([for (final l in levelsOf(withLevelBack({...c, 'items': (c['items'] as List).take(2).toList()}, 12))) l.id], [1, 2, 12]);
+    expect(deletedLevels(defaultCourse(), start), isEmpty);
+    // A student who passed level 1 and is in 2 ends where they were.
+    final before = withGoals({...defaultCourse(), 'items': [for (final l in defaultCourse()['items']) {...l as Map, if (l['id'] == 1) 'goal': 100}]});
+    final gone = withoutLevel(before, 2, start), points = {1: 120};
+    var open = moveOn({2}, (levelsOf(before), points), (levelsOf(gone), points));
+    expect(open, {2, 3}, reason: 'the next level opens in its place');
+    open = moveOn(open, (levelsOf(gone), points), (levelsOf(withLevelBack(gone, 2)), points));
+    expect(open, containsAll({2}));
   });
 
   test('points in one level open the next', () {

@@ -8,6 +8,7 @@ import 'course.dart';
 import 'conversation.dart';
 import 'joker.dart';
 import 'sheet.dart';
+import 'skills.dart';
 import 'theme.dart';
 
 /// One level: its picture, the student's progress, then its lectures.
@@ -424,16 +425,14 @@ class PlaceCard extends StatelessWidget {
 
 /// A level in a list: its name on the left, its picture melting in from the right.
 class LevelCard extends StatelessWidget {
-  const LevelCard(this.level, {super.key, this.open = true, this.done = false, this.newest = false, this.goal, this.side, required this.onTap});
+  const LevelCard(this.level, {super.key, this.open = true, this.done = false, this.newest = false, this.goal, this.onLongPress, required this.onTap});
   final Level level;
 
   /// [done]: the goal is reached. Only the [newest] such card moves, to spare the battery.
   final bool open, done, newest;
   final Widget? goal;
-
-  /// Over the picture, in place of the lock.
-  final Widget? side;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -446,7 +445,7 @@ class LevelCard extends StatelessWidget {
           color: card, clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: bright ? gold : cardLine, width: bright ? 1.5 : 1)),
           child: InkWell(
-            onTap: onTap,
+            onTap: onTap, onLongPress: onLongPress,
             child: Stack(children: [
               // The picture fills the right side and melts into the card.
               Positioned(
@@ -479,9 +478,9 @@ class LevelCard extends StatelessWidget {
                     ),
                     SizedBox(
                       width: 146,
-                      child: side ?? (done
+                      child: done
                           ? const Center(child: CircleAvatar(radius: 26, backgroundColor: gold, child: Icon(Icons.emoji_events, color: ink, size: 28)))
-                          : open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23)))),
+                          : open ? null : const Center(child: CircleAvatar(radius: 23, backgroundColor: Color(0xCC170B12), child: Icon(Icons.lock_outline, color: cream, size: 23))),
                     ),
                   ]),
                 ),
@@ -504,65 +503,30 @@ class LessonScreen extends StatelessWidget {
   final Level level;
   final int lecture;
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: ListView(
-      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
-      children: [
-        StageTop('Lecture $lecture', above: 'Level ${level.number}: ${level.name}', back: true),
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: _Tile(
-            'Conversation', Icons.forum_outlined,
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit))),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: _Tile(
-            'Performance', Icons.mic_external_on_outlined,
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ConversationScreen(api, level, lecture, edit: edit, song: true))),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: _Tile(
-            'The Joker', Icons.style_outlined,
-            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => JokerScreen(api, level, lecture, edit: edit))),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// One part of a lecture.
-class _Tile extends StatelessWidget {
-  const _Tile(this.name, this.icon, {required this.onTap});
-  final String name;
-  final IconData icon;
-  final VoidCallback onTap;
+  Widget _page(Skill s) => switch (s) {
+    Skill.conversation => ConversationScreen(api, level, lecture, edit: edit),
+    Skill.performance => ConversationScreen(api, level, lecture, edit: edit, song: true),
+    Skill.joker => JokerScreen(api, level, lecture, edit: edit),
+  };
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: wine, clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: gold)),
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          Container(
-            width: 46, height: 46,
-            decoration: BoxDecoration(color: gold.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)),
-            child: Icon(icon, color: gold, size: 25),
-          ),
-          const SizedBox(width: 16),
-          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)))),
-          const Icon(Icons.chevron_right, color: gold),
-        ]),
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context), edge = MediaQuery.paddingOf(context);
+    // The three cards share what the curtain leaves of the screen.
+    final height = ((screen.height - edge.vertical - 250) / Skill.values.length - 14).clamp(126.0, 190.0);
+    return Scaffold(
+      body: ListView(
+        padding: EdgeInsets.only(bottom: edge.bottom + 12),
+        children: [
+          StageTop('Lecture $lecture', above: 'Level ${level.number}: ${level.name}', back: true),
+          const SizedBox(height: 14),
+          for (final s in Skill.values)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: SkillCard(s, height: height, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _page(s)))),
+            ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
