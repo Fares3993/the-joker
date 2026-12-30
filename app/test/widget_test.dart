@@ -849,10 +849,10 @@ void main() {
     await until(2200);
     expect(lit('you?'), voiceColors[1]);
     await until(2470);
-    expect((video.playing, video.volume), (true, 1), reason: 'no waiting unless asked for');
+    expect((video.playing, video.volume), (true, 1), reason: 'no waiting');
+    expect(find.byType(Switch), findsNothing);
 
-    // With extra time the video waits after his line.
-    await t.tap(find.byType(Switch));
+    // The other one's lines have sound; his own say whose turn it is.
     await t.tap(find.text('Be Chris'));
     await t.pump(const Duration(milliseconds: 20));
     await until(600);
@@ -861,13 +861,6 @@ void main() {
     expect(video.volume, 0);
     expect(find.text('Chris: your turn'), findsOneWidget);
     await shot(t, '31-be-chris');
-    await until(2380);
-    await t.pump(const Duration(milliseconds: 500));
-    expect(video.playing, false, reason: 'waits while the student finishes');
-    expect(find.text('Chris: your turn'), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 1600));
-    await t.pump(const Duration(milliseconds: 100));
-    expect(video.playing, true);
     await until(2900);
     expect(video.volume, 1);
     await until(4760);

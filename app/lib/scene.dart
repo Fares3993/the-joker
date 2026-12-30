@@ -52,15 +52,11 @@ class ScenePlayer extends ChangeNotifier {
   late final Ticker _ticker;
   late final Future<void> ready;
 
-  /// Milliseconds this has been running, at the last frame, at the last report, and when a hold began.
+  /// Milliseconds this has been running, at the last frame, and at the last report.
   int _clock = 0, _ticked = 0, _reported = 0;
-  int? _held;
 
   /// Whose words the student says: 0, 1, or null to just watch.
   int? me;
-
-  /// Whether the other person waits a little after the student's line.
-  bool extraTime = false;
 
   bool playing = false;
   int _seen = -1, _clipEnd = -1, _done = -1;
@@ -68,8 +64,6 @@ class ScenePlayer extends ChangeNotifier {
 
   int get length => video.value.duration.inMilliseconds;
   bool get clip => _clipEnd >= 0;
-  bool get holding => _held != null;
-  int get _holding => _held == null ? 0 : _clock - _held!;
 
   /// The player only reports about ten times a second; between those, the clock goes on.
   int get position {
@@ -85,19 +79,16 @@ class ScenePlayer extends ChangeNotifier {
     return -1;
   }
 
-  int _room(Line l) => extraTime ? 600 + (l.end - l.start) : 0;
-
-  /// The line now, and where in it. While the other person waits, all of it is said.
+  /// The line now, and where in it.
   (int, int) get now {
-    final at = position, i = _line(at);
-    if (i < 0) return (-1, at);
-    return (i, holding ? _lines()[i].end + 200 : at);
+    final at = position;
+    return (_line(at), at);
   }
 
   bool get myTurn {
     if (me == null || clip || !playing) return false;
     final i = _line(position), l = _lines();
-    return i >= 0 && l[i].who == me && (holding || position <= l[i].end + 60);
+    return i >= 0 && l[i].who == me && position <= l[i].end + 60;
   }
 
   void _tick() {
@@ -112,31 +103,12 @@ class ScenePlayer extends ChangeNotifier {
       if (at >= _clipEnd) pause();
     } else if (me != null) {
       final l = i < 0 ? null : lines[i], mine = l != null && l.who == me && i > _done;
-      if (holding) {
-        if (_holding >= _room(lines[i])) {
-          _done = i;
-          _held = null;
-          // Playing from the very end would start the video again.
-          if (at < length - 60) {
-            _run(video.play);
-          } else {
-            pause();
-            return;
-          }
-        }
-      } else if (mine && at >= l.end) {
-        if (extraTime) {
-          _held = _clock;
-          _run(video.pause);
-        } else {
-          _done = i;
-        }
-      }
+      if (mine && at >= l.end) _done = i;
       final next = i + 1 < lines.length ? lines[i + 1] : null;
-      final quiet = holding || (mine && at < l.end + 40) || (next != null && next.who == me && next.start - at < 130 && (l == null || at >= l.end - 20));
+      final quiet = (mine && at < l.end + 40) || (next != null && next.who == me && next.start - at < 130 && (l == null || at >= l.end - 20));
       _volume(quiet ? 0 : 1);
     }
-    if (!clip && !holding && playing && length > 0 && (at >= length - 30 || video.value.isCompleted) && !video.value.isPlaying) {
+    if (!clip && playing && length > 0 && (at >= length - 30 || video.value.isCompleted) && !video.value.isPlaying) {
       playing = false;
       _stop();
     }
@@ -162,7 +134,6 @@ class ScenePlayer extends ChangeNotifier {
   }
 
   Future<void> _start(int from, {bool jump = true}) async {
-    _held = null;
     await _run(() async {
       if (jump) await video.seekTo(Duration(milliseconds: max(0, from)));
       final l = _lines(), i = _line(from);
@@ -199,7 +170,6 @@ class ScenePlayer extends ChangeNotifier {
 
   void pause() {
     playing = false;
-    _held = null;
     _stop();
     unawaited(video.pause());
     notifyListeners();
@@ -208,11 +178,6 @@ class ScenePlayer extends ChangeNotifier {
   Future<void> choose(int? who) {
     me = who;
     return restart();
-  }
-
-  void setExtraTime(bool on) {
-    extraTime = on;
-    notifyListeners();
   }
 
   @override
@@ -239,7 +204,7 @@ class SceneStage extends StatelessWidget {
       ? SceneVideo(player, height: height)
       : ConstrainedBox(
           constraints: BoxConstraints(maxHeight: height),
-          child: Center(heightFactor: 1, child: Cartoon(people: cartoon!, lines: lines, now: () => player.playing && !player.holding ? player.position : null)),
+          child: Center(heightFactor: 1, child: Cartoon(people: cartoon!, lines: lines, now: () => player.playing ? player.position : null)),
         );
 }
 
@@ -435,12 +400,7 @@ class _SceneScreenState extends State<SceneScreen> with TickerProviderStateMixin
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: p.me == null
-                ? LinearProgressIndicator(value: p.length == 0 ? 0 : p.position / p.length, minHeight: 5, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)
-                : Row(children: [
-                    const Expanded(child: Text('Extra time for my lines', style: TextStyle(fontSize: 15))),
-                    Switch(value: p.extraTime, onChanged: p.setExtraTime),
-                  ]),
+            child: LinearProgressIndicator(value: p.length == 0 ? 0 : p.position / p.length, minHeight: 5, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine),
           ),
         ]),
       ]),
