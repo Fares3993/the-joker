@@ -79,7 +79,7 @@ Level 1 lecture 1 has the puzzle of the book (`_puzzles`) until an admin saves a
 Found words stay on the phone (`saveParts`).
 
 ## Dedication
-One screen, never scrolling (the owner asked): drawn 372 wide and scaled in `lib/dedication.dart`. A student sees it by itself only once, the first time they get in (`DedicationWelcome`: 25 seconds, a button from the tenth; `celebrate` with level 0 remembers it).
+One screen, never scrolling (the owner asked): drawn 390 wide and scaled in `lib/dedication.dart`. The owner chose the medal with laurel out of five designs. A student sees it by itself only once, the first time they get in (`DedicationWelcome`: 25 seconds, a button from the tenth; `celebrate` with level 0 remembers it).
 
 ## Opening
 `lib/opening.dart`: when the app starts a curtain opens on the first page, once `Gate` sets `stageReady` (4 seconds at the latest). Tests of other things turn it off (`showOpening`).
@@ -93,7 +93,8 @@ Students write the two singers' names in a song; kept on the phone (`saveSingers
 ## Joker Rush
 The fourth part of a lecture (`lib/rush.dart`): words with their Arabic meaning in the lecture doc as `rush.page` = {words: [{en, ar}], all, made}. 3 seconds to answer, then the answer
 shows by itself; no grades. Order and language are random each time, never alternating (the owner asked for no pattern).
-Every word has its turn before any comes again: the words already asked stay on the phone for each person and lecture (`saveSingers('rush-...')`), so the next visit goes on with the others. The questions are in both languages, so Arabic is allowed there.
+Every word has its turn before any comes again: the words already asked stay on the phone for each person and lecture (`saveSingers('rush-...')`), so the next visit goes on with the others. The pages are playing cards that turn over (chosen by the owner out of five designs).
+The questions are in both languages, so Arabic is allowed there.
 The admin writes both languages; the app never guesses a meaning (the owner asked). `all` is what the admin wrote; `words`, for students, leaves out what any
 lecture before it has, in all levels, in the order of the course. `tidyRush` puts every lecture right after a change of words, levels or lecture counts.
 

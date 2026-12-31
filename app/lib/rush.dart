@@ -246,123 +246,296 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
     widget.onEdit!();
   }
 
-  static Widget _word(String s, bool arabic, double size, Color color) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Text(s, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr, maxLines: 1,
-      style: TextStyle(fontFamily: arabic ? _arabic : serif, fontSize: size, height: 1.35, fontWeight: FontWeight.w700, color: color)),
-  );
-
-  static Widget _ask(String s, bool arabic) => Text(s, textAlign: TextAlign.center, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
-    style: TextStyle(fontFamily: arabic ? _arabic : 'Plex', fontSize: arabic ? 21 : 19, height: 1.5, color: soft));
-
   Widget _question() {
     final (word, arabic) = _round[_at];
     final shown = _step == _Step.answer;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-      child: Column(children: [
-        Row(children: [
-          Expanded(child: LinearProgressIndicator(value: (_before + _at + (shown ? 1 : 0)) / widget.words.length, minHeight: 6, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)),
-          const SizedBox(width: 14),
-          Text('${_before + _at + 1} of ${widget.words.length}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: soft)),
-        ]),
-        Expanded(child: Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
-            Container(
-              width: double.infinity, margin: const EdgeInsets.only(top: 50), padding: const EdgeInsets.fromLTRB(20, 48, 20, 26),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(26), border: Border.all(color: gold, width: 2),
-                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF561426), Color(0xFF2A0F1A)]),
-                boxShadow: const [BoxShadow(color: Color(0x40F0C067), blurRadius: 34)],
-              ),
-              child: Semantics(liveRegion: true, child: Column(children: [
-                _ask(arabic ? 'ما معنى' : 'What is the meaning of', arabic),
-                const SizedBox(height: 4),
-                _word(arabic ? word.ar : word.en, arabic, 50, cream),
-                const SizedBox(height: 4),
-                _ask(arabic ? 'بالإنجليزية؟' : 'in Arabic?', arabic),
-              ])),
-            ),
-            const Hat(width: 104),
-          ]),
-          const SizedBox(height: 26),
-          // The ring and the answer take the same room, so nothing jumps.
-          SizedBox(height: 132, child: shown
-              ? TweenAnimationBuilder(
-                  key: ValueKey(_at), tween: Tween(begin: .6, end: 1.0), duration: const Duration(milliseconds: 320), curve: Curves.easeOutBack,
-                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
-                  child: Center(child: Container(
-                    width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                    decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(22)),
-                    child: Semantics(liveRegion: true, child: _word(arabic ? word.en : word.ar, !arabic, 42, ink)),
-                  )),
-                )
-              : AnimatedBuilder(animation: _time, builder: (_, _) => Center(child: SizedBox.square(
-                  dimension: 118,
-                  child: Stack(fit: StackFit.expand, children: [
-                    CircularProgressIndicator(value: 1 - _time.value, strokeWidth: 9, strokeCap: StrokeCap.round, color: gold, backgroundColor: cardLine),
-                    Center(child: Text('${max(1, (answerTime.inSeconds * (1 - _time.value)).ceil())}', textScaler: TextScaler.noScaling, style: title(50, cream))),
-                  ]),
-                )))),
-        ])))),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconButton.filled(
-            tooltip: _paused ? 'Go on' : 'Pause', iconSize: 34, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(backgroundColor: gold, foregroundColor: ink),
-            icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded), onPressed: _pause,
+    return Column(children: [
+      Expanded(child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        // Drawn in one size, and smaller where the phone is.
+        child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 366, height: 484, child: _Dealt(
+          key: ValueKey(_at),
+          child: _Flip(
+            turned: shown,
+            front: _QuestionCard(word, arabic),
+            back: _AnswerCard(word, arabic),
+            around: AnimatedBuilder(animation: _time, builder: (_, _) => CustomPaint(painter: _RingPainter(shown ? 0 : 1 - _time.value))),
           ),
-          const SizedBox(width: 22),
-          IconButton.outlined(
-            tooltip: shown ? 'Next question' : 'Show the answer', iconSize: 30, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(foregroundColor: cream, side: const BorderSide(color: Color(0xFF9C7440))),
-            icon: const Icon(Icons.skip_next_rounded), onPressed: _next,
-          ),
-        ]),
-        SizedBox(height: MediaQuery.paddingOf(context).bottom + 22),
+        )))),
+      )),
+      SizedBox(height: 92, child: Center(child: shown
+          ? Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(_before + _at + 1 == widget.words.length ? 'That was the last card' : 'Next card', style: const TextStyle(fontSize: 15, color: soft)),
+              const SizedBox(height: 10),
+              SizedBox(width: 100, child: AnimatedBuilder(animation: _time, builder: (_, _) => ExcludeSemantics(child: LinearProgressIndicator(
+                value: _time.value, minHeight: 5, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)))),
+            ])
+          : AnimatedBuilder(animation: _time, builder: (_, _) => Text('${max(1, (answerTime.inSeconds * (1 - _time.value)).ceil())}', textScaler: TextScaler.noScaling, style: title(62, gold).copyWith(height: 1))))),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        IconButton.filled(
+          tooltip: _paused ? 'Go on' : 'Pause', iconSize: 34, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(backgroundColor: gold, foregroundColor: ink),
+          icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded), onPressed: _pause,
+        ),
+        const SizedBox(width: 20),
+        IconButton.outlined(
+          tooltip: shown ? 'Next question' : 'Show the answer', iconSize: 30, padding: const EdgeInsets.all(13), style: IconButton.styleFrom(foregroundColor: cream, side: const BorderSide(color: Color(0xFF9C7440))),
+          icon: const Icon(Icons.skip_next_rounded), onPressed: _next,
+        ),
       ]),
-    );
+      SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+    ]);
   }
 
   /// How many words had their turn, when some are still to come.
   int get _done => _left.isEmpty ? 0 : widget.words.length - _left.length;
 
-  Widget _intro() => Center(child: SingleChildScrollView(
-    padding: const EdgeInsets.all(28),
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Hat(width: 170),
-      const SizedBox(height: 26),
-      Text('Are you ready?', textAlign: TextAlign.center, style: title(32, gold)),
-      const SizedBox(height: 14),
-      Text('The Joker asks for the meaning of ${_done == 0 ? _count(widget.words.length) : 'the ${_count(_left.length)} left of ${widget.words.length}'}. Say each answer in 3 seconds, before it shows.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.55)),
-      const SizedBox(height: 8),
-      const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
-      const SizedBox(height: 34),
-      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _start, icon: const Icon(Icons.bolt, color: ink), label: Text(_done == 0 ? 'Start' : 'Go on'))),
-      if (_done > 0) TextButton(onPressed: () { _asked!.clear(); _keep(); _start(); }, child: const Text('Start from the beginning')),
-    ]),
-  ));
-
-  Widget _end() => Fireworks(bursts: 6, child: Center(child: SingleChildScrollView(
-    padding: const EdgeInsets.all(28),
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Hat(width: 170),
-      const SizedBox(height: 26),
-      Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
-      const SizedBox(height: 12),
-      Text('You practiced ${_count(widget.words.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
-      const SizedBox(height: 34),
-      SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
-      const SizedBox(height: 6),
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
-    ]),
+  /// The cards in a fan, with [words] and [buttons] under them.
+  Widget _table(List<Widget> words, List<Widget> buttons) => LayoutBuilder(builder: (context, box) => SingleChildScrollView(child: ConstrainedBox(
+    constraints: BoxConstraints(minHeight: box.maxHeight),
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(24, 0, 24, MediaQuery.paddingOf(context).bottom + 20),
+      child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        SizedBox(height: max(200, box.maxHeight * .52), child: const OverflowBox(maxWidth: double.infinity, child: FittedBox(child: _Fan()))),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Column(children: words)),
+        Column(children: buttons),
+      ]),
+    ),
   )));
 
+  Widget _intro() => _table([
+    Text(_done == 0 ? 'Pick up the cards' : 'Your cards are here', textAlign: TextAlign.center, style: title(29, gold)),
+    const SizedBox(height: 12),
+    Text('${_done == 0 ? '${_count(widget.words.length)}, one on each card.' : '${_left.length} of ${_count(widget.words.length)} still to come.'} Say the meaning before the card turns: 3 seconds.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.5)),
+    const SizedBox(height: 10),
+    const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
+  ], [
+    SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: Text(_done == 0 ? 'Start' : 'Go on'))),
+    if (_done > 0) TextButton(onPressed: () { _asked!.clear(); _keep(); _start(); }, child: const Text('Start from the beginning')),
+  ]);
+
+  Widget _end() => Fireworks(bursts: 6, child: _table([
+    Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
+    const SizedBox(height: 12),
+    Text('You practiced ${_count(widget.words.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+  ], [
+    SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
+    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+  ]));
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: FittedBox(child: Text('Joker Rush', style: title(22))),
-      actions: [if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit), const SizedBox(width: 4)],
-    ),
-    body: _asked == null ? const Center(child: CircularProgressIndicator()) : switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() },
+  Widget build(BuildContext context) {
+    final playing = _step == _Step.asking || _step == _Step.answer;
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.1), radius: 1.1, colors: [Color(0xFF5A1326), Color(0xFF2A0D18), stage], stops: [0, .6, 1])),
+        child: Column(children: [
+          AppBar(
+            backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, foregroundColor: cream,
+            title: playing ? null : FittedBox(child: Text('Joker Rush', style: title(22))),
+            actions: [
+              if (playing) Text.rich(TextSpan(text: '${_before + _at + 1}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: cream), children: [
+                TextSpan(text: ' of ${widget.words.length}', style: const TextStyle(fontWeight: FontWeight.w500, color: soft)),
+              ])),
+              if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit),
+              SizedBox(width: widget.onEdit == null ? 20 : 4),
+            ],
+          ),
+          Expanded(child: _asked == null ? const Center(child: CircularProgressIndicator()) : switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() }),
+        ]),
+      ),
+    );
+  }
+}
+
+const _wineInk = Color(0xFF7D1428), _brown = Color(0xFF7A4A35);
+
+/// A word as large as its card allows; many words go on more lines, but none is cut in two.
+Widget _big(String s, bool arabic, double size, Color color) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max(400, s.split(' ').map((w) => w.length).reduce(max) * size)), child: Text(s, textAlign: TextAlign.center, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+    style: TextStyle(fontFamily: arabic ? _arabic : serif, fontSize: size, height: 1.35, fontWeight: FontWeight.w700, color: color))),
+);
+
+class _QuestionCard extends StatelessWidget {
+  const _QuestionCard(this.word, this.arabic);
+  final RushWord word;
+  final bool arabic;
+
+  Widget _ask(String s) => Text(s, textAlign: TextAlign.center, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
+    style: TextStyle(fontFamily: arabic ? _arabic : 'Plex', fontSize: arabic ? 20 : 17, height: 1.5, color: _brown));
+
+  static const _corner = Column(mainAxisSize: MainAxisSize.min, children: [
+    Text('J', style: TextStyle(fontFamily: serif, fontSize: 27, height: 1, fontWeight: FontWeight.w700, color: _wineInk)),
+    SizedBox(height: 3),
+    Hat(width: 27, bells: Color(0xFFB0813A)),
+  ]);
+
+  @override
+  Widget build(BuildContext context) => _Paper(
+    colors: const [Color(0xFFFFFAEE), Color(0xFFF6E6C6)], line: const Color(0xFFB0813A),
+    child: Stack(children: [
+      const Positioned(left: 21, top: 21, child: ExcludeSemantics(child: _corner)),
+      const Positioned(right: 21, bottom: 21, child: ExcludeSemantics(child: RotatedBox(quarterTurns: 2, child: _corner))),
+      Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Semantics(liveRegion: true, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _ask(arabic ? 'ما معنى' : 'What is the meaning of'),
+        const SizedBox(height: 6),
+        _big(arabic ? word.ar : word.en, arabic, arabic ? 60 : 52, const Color(0xFF2C1710)),
+        const SizedBox(height: 6),
+        _ask(arabic ? 'بالإنجليزية؟' : 'in Arabic?'),
+      ])))),
+    ]),
   );
+}
+
+class _AnswerCard extends StatelessWidget {
+  const _AnswerCard(this.word, this.arabic);
+  final RushWord word;
+  final bool arabic;
+  @override
+  Widget build(BuildContext context) => _Paper(
+    colors: const [Color(0xFFF7DC98), Color(0xFFD9A24A)], line: _wineInk, glow: true,
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40), child: Column(children: [
+      const Hat(width: 96, bells: Color(0xFFFFF3E0)),
+      Expanded(child: Center(child: Semantics(liveRegion: true, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _big(arabic ? word.en : word.ar, !arabic, arabic ? 56 : 72, const Color(0xFF2C1007)),
+        const SizedBox(height: 6),
+        _big(arabic ? word.ar : word.en, arabic, 26, _wineInk),
+      ])))),
+    ])),
+  );
+}
+
+/// The paper of a card, 300 x 420.
+class _Paper extends StatelessWidget {
+  const _Paper({required this.colors, required this.line, required this.child, this.glow = false});
+  final List<Color> colors;
+  final Color line;
+  final bool glow;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => MediaQuery.withNoTextScaling(child: Container(
+    width: 300, height: 420,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(24), gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
+      boxShadow: [glow ? const BoxShadow(color: Color(0x88F0C067), blurRadius: 50) : const BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(0, 14))],
+    ),
+    child: Stack(fit: StackFit.expand, children: [
+      Container(margin: const EdgeInsets.all(11), decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line, width: 1.5))),
+      child,
+    ]),
+  ));
+}
+
+/// The back of every card, 250 x 350.
+class _CardBack extends StatelessWidget {
+  const _CardBack();
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 250, height: 350, padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: const Color(0xFF8E1529), borderRadius: BorderRadius.circular(20), border: Border.all(color: cream, width: 6),
+      boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 18, offset: Offset(0, 7))],
+    ),
+    child: CustomPaint(painter: const _LatticePainter(), child: Center(child: Container(
+      width: 124, height: 124, alignment: Alignment.center,
+      decoration: BoxDecoration(color: const Color(0xFF8E1529), shape: BoxShape.circle, border: Border.all(color: gold, width: 1.5)),
+      child: const Hat(width: 84),
+    ))),
+  );
+}
+
+class _LatticePainter extends CustomPainter {
+  const _LatticePainter();
+  @override
+  void paint(Canvas c, Size size) {
+    final frame = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(9));
+    final thin = Paint()..color = const Color(0x40F0C067)..strokeWidth = 1.6;
+    c
+      ..save()
+      ..clipRRect(frame);
+    for (var x = -size.height; x < size.width; x += 21) {
+      c
+        ..drawLine(Offset(x, 0), Offset(x + size.height, size.height), thin)
+        ..drawLine(Offset(x + size.height, 0), Offset(x, size.height), thin);
+    }
+    c
+      ..restore()
+      ..drawRRect(frame, Paint()..color = gold..style = PaintingStyle.stroke..strokeWidth = 1.5);
+  }
+
+  @override
+  bool shouldRepaint(_LatticePainter old) => false;
+}
+
+/// Three cards that open like a fan when the page comes.
+class _Fan extends StatelessWidget {
+  const _Fan();
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: TweenAnimationBuilder(
+    tween: Tween(begin: 0.0, end: 1.0), duration: const Duration(milliseconds: 700), curve: Curves.easeOutBack,
+    builder: (_, v, _) => SizedBox(width: 400, height: 430, child: Stack(alignment: Alignment.center, children: [
+      for (final (dx, turn) in const [(-46.0, -.23), (46.0, .21)])
+        Transform.translate(offset: Offset(dx * v, 10 * v), child: Transform.rotate(angle: turn * v, child: const _CardBack())),
+      Transform.translate(offset: Offset(0, -8 * v), child: const _CardBack()),
+    ])),
+  ));
+}
+
+/// A new card comes from the side of the deck.
+class _Dealt extends StatelessWidget {
+  const _Dealt({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+    tween: Tween(begin: 0.0, end: 1.0), duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic, child: child,
+    builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(
+      offset: Offset(-70 * (1 - v), 12 * (1 - v)), child: Transform.rotate(angle: -.16 * (1 - v), child: child))),
+  );
+}
+
+/// Turns the card over, and shows the next one of the deck behind it.
+class _Flip extends StatelessWidget {
+  const _Flip({required this.turned, required this.front, required this.back, required this.around});
+  final bool turned;
+  final Widget front, back, around;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+    tween: Tween(begin: 0.0, end: turned ? 1.0 : 0.0), duration: const Duration(milliseconds: 380), curve: Curves.easeInOut,
+    builder: (_, v, _) => Stack(alignment: Alignment.center, children: [
+      if (v > 0) Opacity(opacity: v, child: Transform.translate(offset: Offset(-34 * v, 4), child: Transform.rotate(angle: -.16 * v, child: const _CardBack()))),
+      Transform(
+        alignment: Alignment.center,
+        // The far side is a little smaller, as in life.
+        transform: Matrix4.identity()..setEntry(3, 2, .0012)..rotateZ(.05 * v)..rotateY(pi * (v < .5 ? v : v - 1)),
+        child: v < .5 ? front : back,
+      ),
+      // Over the shadow of the card.
+      if (v < .5) Opacity(opacity: 1 - 2 * v, child: SizedBox(width: 324, height: 444, child: around)),
+    ]),
+  );
+}
+
+/// The time that is left, around the card.
+class _RingPainter extends CustomPainter {
+  const _RingPainter(this.left);
+  final double left;
+  @override
+  void paint(Canvas c, Size size) {
+    const r = Radius.circular(31);
+    final w = size.width - 3, h = size.height - 3, m = size.width / 2;
+    // Runs out from the middle of the top, like a clock.
+    final way = Path()
+      ..moveTo(m, 3)..lineTo(w - 31, 3)..arcToPoint(Offset(w, 34), radius: r)..lineTo(w, h - 31)..arcToPoint(Offset(w - 31, h), radius: r)
+      ..lineTo(34, h)..arcToPoint(Offset(3, h - 31), radius: r)..lineTo(3, 34)..arcToPoint(const Offset(34, 3), radius: r)..close();
+    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 6..strokeCap = StrokeCap.round..color = cardLine;
+    c.drawPath(way, line);
+    if (left <= 0) return;
+    final path = way.computeMetrics().first;
+    c.drawPath(path.extractPath(path.length * (1 - left), path.length), line..color = gold);
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.left != left;
 }
 
 String _count(int n) => n == 1 ? '1 word' : '$n words';

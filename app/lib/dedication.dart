@@ -21,56 +21,43 @@ const _photo = AssetImage('assets/images/teacher.webp');
 class DedicationTab extends StatelessWidget {
   const DedicationTab({super.key});
 
-  static Widget _arabic(String text, {double size = 21, Color color = cream, bool bold = false}) => FittedBox(
+  static Widget _arabic(String text, {required double size, required double height, Color color = cream, bool bold = false}) => FittedBox(
     fit: BoxFit.scaleDown,
     child: Text(text, textDirection: TextDirection.rtl, textAlign: TextAlign.center,
-      style: TextStyle(fontFamily: 'Amiri', fontSize: size, height: 1.75, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
+      style: TextStyle(fontFamily: 'Amiri', fontSize: size, height: height, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
   );
 
-  // One screen without scrolling: drawn 372 wide, and made smaller where the phone is short.
+  // One screen without scrolling: drawn 390 wide, and made smaller where the phone is short.
   @override
-  Widget build(BuildContext context) => MediaQuery.withNoTextScaling(child: Stack(fit: StackFit.expand, children: [
-    Positioned(top: 0, left: 0, right: 0, child: Curtains(height: MediaQuery.paddingOf(context).top + 92)),
-    SafeArea(bottom: false, child: Column(children: [
-      SizedBox(height: 62, child: Center(child: Text('Dedication', style: title(25)))),
-      Expanded(child: LayoutBuilder(builder: (_, box) => FittedBox(child: SizedBox(
-        width: 372, height: max(600, box.maxHeight * 372 / box.maxWidth),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
-          child: Column(children: [
-            _arabic('إلى', size: 23, color: soft),
-            const Row(mainAxisSize: MainAxisSize.min, children: [
-              _Leaf(), SizedBox(width: 14),
-              Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 40, height: 1.2, letterSpacing: 4, color: gold)),
-              SizedBox(width: 10), _Leaf(flip: true),
-            ]),
-            const _Line(),
-            for (final l in _thanks) _arabic(l, size: 20),
-            const SizedBox(height: 14),
-            Expanded(child: Row(children: [
-              const _Portrait(158),
-              const SizedBox(width: 10),
-              Expanded(child: Container(
-                height: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
-                  gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF3A1522), card]),
-                ),
-                // All verses in one size.
-                child: FittedBox(child: Column(children: [
-                  for (final (i, (a, b)) in _poem.indexed) ...[
-                    if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 11), child: _Gem()),
-                    _arabic(a, size: 23, bold: true),
-                    _arabic(b, size: 23, color: gold, bold: true),
-                  ],
-                ])),
-              )),
-            ])),
+  Widget build(BuildContext context) => MediaQuery.withNoTextScaling(child: DecoratedBox(
+    decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -.56), radius: 1.25, colors: [Color(0xFF5A1326), Color(0xFF250D18), stage], stops: [0, .62, 1])),
+    child: SafeArea(bottom: false, child: LayoutBuilder(builder: (_, box) => FittedBox(child: SizedBox(
+      width: 390, height: max(676, box.maxHeight * 390 / box.maxWidth),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          const _Medal(),
+          Column(children: [
+            _arabic('إلى', size: 20, height: 1.3, color: soft),
+            const Text('老虎老师', style: TextStyle(fontFamily: 'TigerSC', fontSize: 44, height: 1.2, letterSpacing: 4, color: gold)),
           ]),
-        ),
-      )))),
-    ])),
-  ]));
+          Column(children: [for (final l in _thanks) _arabic(l, size: 18.5, height: 1.7)]),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            decoration: const BoxDecoration(border: Border.symmetric(horizontal: BorderSide(color: Color(0xFF9C7440)))),
+            // A verse on each line, its first half on the right.
+            child: Column(children: [
+              for (final (a, b) in _poem) SizedBox(height: 34, child: Row(textDirection: TextDirection.rtl, children: [
+                Expanded(child: Center(child: _arabic(a, size: 16, height: 1.7, bold: true))),
+                const SizedBox(width: 14, child: Center(child: _Gem(5))),
+                Expanded(child: Center(child: _arabic(b, size: 16, height: 1.7, color: gold, bold: true))),
+              ])),
+            ]),
+          ),
+        ]),
+      ),
+    )))),
+  ));
 }
 
 /// The dedication by itself, once: after a student gets into the app for the first time.
@@ -127,109 +114,61 @@ class _DedicationWelcomeState extends State<DedicationWelcome> with SingleTicker
   );
 }
 
-/// The teacher in an arched gold frame, like a door on a stage.
-class _Portrait extends StatelessWidget {
-  const _Portrait(this.width);
-  final double width;
-  static BorderRadius _arch(double r) => BorderRadius.vertical(top: Radius.circular(r), bottom: const Radius.circular(12));
+/// The teacher on a gold medal, inside a wreath of laurel.
+class _Medal extends StatelessWidget {
+  const _Medal();
   @override
-  Widget build(BuildContext context) {
-    final w = width - 17; // without the frame
-    return Semantics(
-      image: true, label: 'Drawing of the teacher',
-      child: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          borderRadius: _arch(w / 2 + 9), border: Border.all(color: gold, width: 2.5),
-          boxShadow: const [BoxShadow(color: Color(0x40F0C067), blurRadius: 40, spreadRadius: 2)], color: stage,
-        ),
-        child: ClipRRect(
-          borderRadius: _arch(w / 2),
-          child: Stack(children: [
-            Image(image: _photo, width: w, height: w * 765 / 400, fit: BoxFit.cover),
-            // The paper goes dark towards the edges, as the light of the stage does.
-            const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-              gradient: RadialGradient(center: Alignment(.05, -.35), radius: 1.15, stops: [.5, 1], colors: [Color(0x00170B12), Color(0xB33A0F1C)]),
-            ))),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _Gem extends StatelessWidget {
-  const _Gem();
-  @override
-  Widget build(BuildContext context) => Transform.rotate(angle: pi / 4, child: Container(width: 6, height: 6, color: wineLine));
-}
-
-/// A line with a flower in the middle.
-class _Line extends StatelessWidget {
-  const _Line();
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 8),
-    child: SizedBox(width: 250, height: 22, child: CustomPaint(painter: _LinePainter())),
+  Widget build(BuildContext context) => Semantics(
+    image: true, label: 'Drawing of the teacher',
+    child: SizedBox(width: 270, height: 252, child: Stack(alignment: Alignment.center, children: [
+      const Positioned.fill(child: CustomPaint(painter: _WreathPainter())),
+      ClipOval(child: SizedBox.square(
+        dimension: 168,
+        child: OverflowBox(maxWidth: 200, maxHeight: 383, alignment: const Alignment(-.12, -1), child: Image(image: _photo, width: 200, height: 383, fit: BoxFit.cover)),
+      )),
+      const Positioned(bottom: 0, child: _Gem(14)),
+    ])),
   );
 }
 
-class _LinePainter extends CustomPainter {
-  const _LinePainter();
+class _WreathPainter extends CustomPainter {
+  const _WreathPainter();
   @override
   void paint(Canvas c, Size size) {
-    final m = size.center(Offset.zero), fill = Paint()..color = gold;
-    final line = Paint()..color = gold..style = PaintingStyle.stroke..strokeWidth = 1.4..strokeCap = StrokeCap.round;
-    for (final s in [-1.0, 1.0]) {
-      c
-        ..save()
-        ..translate(m.dx, m.dy)
-        ..scale(s, 1)
-        ..drawPath(Path()..moveTo(38, -.9)..lineTo(m.dx, 0)..lineTo(38, .9)..close(), fill)
-        ..drawPath(Path()..moveTo(12, 2)..cubicTo(18, 10, 32, 8, 30, 0)..cubicTo(29, -5, 21, -5, 22, 1), line)
-        ..drawCircle(const Offset(38, 0), 2.4, fill)
-        ..restore();
-    }
-    for (var i = 0; i < 4; i++) {
-      c
-        ..save()
-        ..translate(m.dx, m.dy)
-        ..rotate(i * pi / 2)
-        ..drawPath(Path()..moveTo(0, 0)..quadraticBezierTo(4.5, -5, 0, -11)..quadraticBezierTo(-4.5, -5, 0, 0), fill)
-        ..restore();
+    c.translate(size.width / 2, size.height / 2);
+    Paint shiny(Rect r) => Paint()..shader = const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFBE6AE), Color(0xFFB07A2B)]).createShader(r);
+    final all = Rect.fromCircle(center: Offset.zero, radius: 95);
+    c
+      ..drawCircle(const Offset(0, 5), 95, Paint()..color = const Color(0x88000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12))
+      ..drawCircle(Offset.zero, 95, shiny(all))
+      ..drawCircle(Offset.zero, 90, Paint()..color = const Color(0xFF7A4D18))
+      ..drawCircle(Offset.zero, 87, shiny(all));
+    final leaf = shiny(const Rect.fromLTWH(0, -9, 24, 18));
+    final pair = Path()
+      ..moveTo(0, 0)..quadraticBezierTo(9, -9, 24, -7)..quadraticBezierTo(14, 3, 0, 0)
+      ..moveTo(0, 0)..quadraticBezierTo(9, 9, 24, 9)..quadraticBezierTo(13, -2, 0, 0);
+    // From the foot of the medal up on both sides, open at the top.
+    for (final side in const [1.0, -1.0]) {
+      for (var i = 0; i < 13; i++) {
+        final a = (100 + i * 12.2) * pi / 180;
+        c
+          ..save()
+          ..scale(side, 1)
+          ..translate(cos(a) * 108, sin(a) * 108)
+          ..rotate(a + pi / 2)
+          ..drawPath(pair, leaf)
+          ..restore();
+      }
     }
   }
 
   @override
-  bool shouldRepaint(_LinePainter old) => false;
+  bool shouldRepaint(_WreathPainter old) => false;
 }
 
-/// Leaves beside the name.
-class _Leaf extends StatelessWidget {
-  const _Leaf({this.flip = false});
-  final bool flip;
+class _Gem extends StatelessWidget {
+  const _Gem(this.size);
+  final double size;
   @override
-  Widget build(BuildContext context) => Transform.flip(flipX: flip, child: const SizedBox(width: 38, height: 40, child: CustomPaint(painter: _LeafPainter())));
-}
-
-class _LeafPainter extends CustomPainter {
-  const _LeafPainter();
-  @override
-  void paint(Canvas c, Size size) {
-    final fill = Paint()..color = wineLine;
-    // From its foot, next to the name, outwards.
-    c.translate(size.width, size.height / 2);
-    for (final (x, turn, long) in const [(-4.0, 0.0, 34.0), (-6.0, .75, 22.0), (-6.0, -.75, 22.0), (-13.0, .55, 20.0), (-13.0, -.55, 20.0)]) {
-      c
-        ..save()
-        ..translate(x, 0)
-        ..rotate(turn)
-        ..drawPath(Path()..moveTo(0, 0)..quadraticBezierTo(-long * .45, -6, -long, 0)..quadraticBezierTo(-long * .45, 6, 0, 0), fill)
-        ..restore();
-    }
-    c.drawCircle(const Offset(-1, 0), 2.2, fill);
-  }
-
-  @override
-  bool shouldRepaint(_LeafPainter old) => false;
+  Widget build(BuildContext context) => Transform.rotate(angle: pi / 4, child: Container(width: size, height: size, color: wineLine));
 }

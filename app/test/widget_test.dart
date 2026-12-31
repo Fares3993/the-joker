@@ -2285,6 +2285,7 @@ void main() {
       await t.pump();
       for (var i = 0; i < n; i++) {
         await t.tap(find.byTooltip('Show the answer'));
+        await t.pump();
         await t.pump(const Duration(milliseconds: 400));
         seen.add(words.singleWhere((w) => find.text(w.en).evaluate().isNotEmpty && find.text(w.ar).evaluate().isNotEmpty).en);
         await t.tap(find.byTooltip('Next question'));
@@ -2312,6 +2313,35 @@ void main() {
     expect(seen.toSet().length, 10);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('the cards of Joker Rush fit a small phone with large letters and long words', (t) async {
+    final oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (_) async => ['x'];
+    saveSingers = (_, _) async {};
+    addTearDown(() { loadSingers = oldLoad; saveSingers = oldSave; });
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    t.view..physicalSize = const Size(640, 1136)..devicePixelRatio = 2;
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    const words = [(en: 'X', ar: 'س'), (en: 'To take something into consideration', ar: 'أن تأخذ شيئا ما في الاعتبار قبل القرار')];
+    await t.pumpWidget(MaterialApp(theme: jokerTheme(), home: RushScreen(words, id: 'a', random: Random(1))));
+    await settle(t);
+    await t.ensureVisible(find.text('Go on'));
+    expect(t.takeException(), null);
+    await shot(t, '90-rush-small-ready');
+    await t.tap(find.text('Go on'));
+    await settle(t);
+    expect(t.takeException(), null);
+    await shot(t, '90-rush-small-question');
+    await t.tap(find.byTooltip('Show the answer'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 150));
+    await shot(t, '90-rush-turning');
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.takeException(), null);
+    await shot(t, '90-rush-small-answer');
+    await t.pumpWidget(const SizedBox());
   });
 
   test('words are read however they were typed or pasted', () {

@@ -109,14 +109,16 @@ class _CurtainPainter extends CustomPainter {
 
 /// The joker's hat, on a 200x150 grid.
 class Hat extends StatelessWidget {
-  const Hat({super.key, required this.width});
+  const Hat({super.key, required this.width, this.bells = const Color(0xFFF3D58F)});
   final double width;
+  final Color bells;
   @override
-  Widget build(BuildContext context) => SizedBox(width: width, height: width * .75, child: const CustomPaint(painter: HatPainter()));
+  Widget build(BuildContext context) => SizedBox(width: width, height: width * .75, child: CustomPaint(painter: HatPainter(bells)));
 }
 
 class HatPainter extends CustomPainter {
-  const HatPainter();
+  const HatPainter([this.bells = const Color(0xFFF3D58F)]);
+  final Color bells;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 200);
@@ -130,12 +132,12 @@ class HatPainter extends CustomPainter {
       Offset(100, 148), Offset(83, 136), Offset(66, 146), Offset(50, 136),
     ], true));
     for (final c in const [Offset(16, 80), Offset(184, 80), Offset(102, 13)]) {
-      canvas.drawCircle(c, 9, Paint()..color = const Color(0xFFF3D58F));
+      canvas.drawCircle(c, 9, Paint()..color = bells);
     }
   }
 
   @override
-  bool shouldRepaint(HatPainter old) => false;
+  bool shouldRepaint(HatPainter old) => old.bells != bells;
 }
 
 /// The top of a page with room for it: curtains, the hat, and the page's name.
