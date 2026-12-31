@@ -3,13 +3,14 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'course.dart';
+import 'sounds.dart';
 import 'theme.dart';
 
 /// Fireworks behind [child]. Drawn once and still when not [moving], or when the phone asks for less motion.
 class Fireworks extends StatefulWidget {
-  const Fireworks({super.key, this.child, this.moving = true, this.bursts = 6});
+  const Fireworks({super.key, this.child, this.moving = true, this.bursts = 6, this.sound = true});
   final Widget? child;
-  final bool moving;
+  final bool moving, sound;
   final int bursts;
   @override
   State<Fireworks> createState() => _FireworksState();
@@ -17,6 +18,12 @@ class Fireworks extends StatefulWidget {
 
 class _FireworksState extends State<Fireworks> with SingleTickerProviderStateMixin {
   late final _time = AnimationController(vsync: this, duration: const Duration(seconds: 5), value: .3);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.sound) play(Sound.win);
+  }
 
   @override
   void didChangeDependencies() {

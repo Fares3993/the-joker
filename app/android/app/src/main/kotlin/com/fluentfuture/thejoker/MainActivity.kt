@@ -60,6 +60,15 @@ class MainActivity : FlutterActivity() {
                             if (call.arguments as Boolean) window.addFlags(on) else window.clearFlags(on)
                             result.success(null)
                         }
+                        "say" -> Voice.say(this, call.arguments as String, result)
+                        "play" -> {
+                            Voice.play(this, call.arguments as String)
+                            result.success(null)
+                        }
+                        "sounds" -> {
+                            (call.arguments as Boolean?)?.let { Voice.turn(this, it) }
+                            result.success(Voice.on(this))
+                        }
                         "certificate" -> result.success(certificate(call.argument("png")!!, call.argument("name")!!, call.argument("send")!!))
                         "shrinkVideo" -> Videos.shrink(this, call.argument("from")!!, call.argument("to")!!, result)
                         "readSound" -> Videos.readSound(this, call.argument("from")!!, call.argument("to")!!, result)

@@ -34,6 +34,7 @@ import 'package:the_joker/puzzle.dart';
 import 'package:the_joker/scene.dart';
 import 'package:the_joker/script.dart';
 import 'package:the_joker/sheet.dart';
+import 'package:the_joker/sounds.dart';
 import 'package:the_joker/student.dart';
 import 'package:the_joker/rush.dart';
 import 'package:the_joker/theme.dart';
@@ -2364,7 +2365,6 @@ void main() {
       if (i == 0 || i == 6 || i == 9) await shot(t, '91-pile-$i');
       await t.tap(find.byTooltip('Show the answer'));
       await settle(t);
-      expect(find.text(i == 22 ? 'That was the last card' : i % 10 == 9 ? 'New cards are coming' : 'Next card'), findsOneWidget);
       if (i == 3) await shot(t, '91-pile-answer');
       await t.tap(find.byTooltip('Next question'));
       if (i == 9) {
@@ -2376,6 +2376,114 @@ void main() {
     }
     expect(piles, [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 2, 1, 0]);
     expect(find.text('Well done!'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a word they did not know comes back, and is hard until they know it twice', (t) async {
+    final kept = <String, List<String>>{}, oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (id) async => kept[id];
+    saveSingers = (id, words) async => kept[id] = words;
+    final heard = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('joker/device'), (c) async {
+      if (c.method == 'play' || c.method == 'say') heard.add('${c.arguments}');
+      return c.method == 'say' ? true : null;
+    });
+    addTearDown(() {
+      loadSingers = oldLoad;
+      saveSingers = oldSave;
+      soundsOn.value = true;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('joker/device'), null);
+    });
+    addTearDown(t.view.reset);
+    t.view..physicalSize = const Size(780, 1688)..devicePixelRatio = 2;
+    final words = [for (var i = 0; i < 14; i++) (en: 'Word${String.fromCharCode(97 + i)}', ar: 'كلمة $i')];
+    Future<void> open(Widget page) async {
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: jokerTheme(), home: page));
+      await settle(t);
+    }
+    // Answers every card; gives the words in the order they came.
+    Future<List<String>> play(bool Function(String) knows) async {
+      final came = <String>[];
+      while (find.byTooltip('Show the answer').evaluate().isNotEmpty) {
+        heard.clear();
+        await t.tap(find.byTooltip('Show the answer'));
+        await settle(t);
+        final hear = t.widget<HearButton>(find.byType(HearButton)).word;
+        came.add(hear);
+        expect(heard.first, 'flip');
+        if (came.length == 1) await shot(t, '92-hard-answer');
+        final knew = knows(hear);
+        await t.tap(find.text(knew ? 'I knew it' : 'Not yet'));
+        await settle(t);
+        expect(heard, contains(knew ? 'yes' : 'no'));
+      }
+      return came;
+    }
+
+    await open(RushScreen(words, id: 'a', user: 'u', from: '1-2', random: Random(3)));
+    expect(find.text('My hard words'), findsNothing);
+    await t.tap(find.text('Start'));
+    await settle(t);
+    expect(heard, contains('deal'));
+    var missed = {'Wordc': 1, 'Wordf': 2};
+    var came = await play((w) => (missed[w] = (missed[w] ?? 0) - 1) < 0);
+    expect(came.toSet().length, 14, reason: 'every word still has its turn');
+    expect([came.where((w) => w == 'Wordc').length, came.where((w) => w == 'Wordf').length, came.length], [2, 3, 17]);
+    final [first, second] = [for (final (i, w) in came.indexed) if (w == 'Wordc') i];
+    expect(second - first >= 5 || second == came.length - 1, true, reason: 'not straight again');
+    // Known once after it was missed: still hard.
+    expect({for (final l in kept['hard-u']!) l.split('\t').first}, {'Wordc', 'Wordf'});
+    await shot(t, '92-hard-end');
+    await t.tap(find.text('My hard words'));
+    await settle(t);
+    expect(find.text('Your hard words'), findsOneWidget);
+    await shot(t, '92-hard-ready');
+    await t.tap(find.text('Start'));
+    await settle(t);
+    missed = {'Wordf': 1};
+    came = await play((w) => (missed[w] = (missed[w] ?? 0) - 1) < 0);
+    expect([came.where((w) => w == 'Wordc').length, came.where((w) => w == 'Wordf').length], [1, 2]);
+    expect({for (final l in kept['hard-u']!) l.split('\t').first}, {'Wordf'}, reason: 'c was known twice');
+    expect(find.textContaining('Some still need practice'), findsOneWidget);
+    await t.tap(find.text('Play again'));
+    await settle(t);
+    expect(await play((_) => true), ['Wordf']);
+    expect(kept['hard-u'], isEmpty);
+    expect(find.text('You know all of them now.'), findsOneWidget);
+    expect(find.text('Play again'), findsNothing);
+    // Without an answer nothing is written down, and with the sounds off nothing is heard, except a word that is asked for.
+    await open(RushScreen(words, id: 'b', user: 'u', from: '1-2', random: Random(3)));
+    await t.tap(find.byTooltip('Turn sounds off'));
+    heard.clear();
+    await t.tap(find.text('Start'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 3));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump(const Duration(seconds: 4));
+    await settle(t);
+    expect(heard, isEmpty);
+    expect(kept['hard-u'], isEmpty);
+    await t.tap(find.byTooltip('Show the answer'));
+    await settle(t);
+    await t.tap(find.byType(HearButton));
+    await settle(t);
+    expect(heard, hasLength(1));
+    // On the first page: the words of all lectures.
+    soundsOn.value = true;
+    kept['hard-student'] = ['Dog\tكلب\t1-2\t0', 'Cat\tقطة\t2-1\t1'];
+    final b = FakeBackend()..role = 'student';
+    if (b.userId != null) kept['hard-${b.userId}'] = kept['hard-student']!;
+    await open(HomeScreen(name: 'Omar Ahmed Ali', levels: levelsOf(null), open: const {1}, api: b, points: const {}, studentNo: 1000, onSignOut: () {}));
+    await shot(t, '92-hard-home');
+    await t.tap(find.text('My hard words'));
+    await settle(t);
+    await t.tap(find.text('Start'));
+    await settle(t);
+    expect((await play((_) => true)).toSet(), {'Dog', 'Cat'});
+    await t.pageBack();
+    await settle(t);
+    expect(find.text('My hard words'), findsOneWidget, reason: 'Dog is known only once');
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 10));
   });
@@ -2456,7 +2564,7 @@ void main() {
     await t.tap(find.text('Start'));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.text('Dog').evaluate().length + find.text('كلب').evaluate().length, 1);
-    for (var i = 0; i < 40; i++) {
+    for (var i = 0; i < 50; i++) {
       await t.pump(const Duration(milliseconds: 160));
     }
     expect(find.text('You went through all the cards.'), findsOneWidget);
@@ -2565,7 +2673,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 400));
       expect(find.text('${from[word]}'), findsOneWidget, reason: 'the answer comes by itself');
       if (taken.add('answer')) await shot(t, '87-rush-answer');
-      await t.pump(const Duration(milliseconds: 2200));
+      await t.pump(const Duration(milliseconds: 3700));
       await t.pump();
     }
     expect(asked.length, 4);

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'sounds.dart';
 import 'theme.dart';
 
 /// Off in tests of other things.
@@ -37,7 +38,9 @@ class _OpeningCurtainState extends State<OpeningCurtain> with SingleTickerProvid
 
   void _go() {
     if (!mounted || _gone || _open.isAnimating) return;
-    MediaQuery.disableAnimationsOf(context) ? setState(() => _gone = true) : _open.forward();
+    if (MediaQuery.disableAnimationsOf(context)) return setState(() => _gone = true);
+    play(Sound.curtain);
+    _open.forward();
   }
 
   @override

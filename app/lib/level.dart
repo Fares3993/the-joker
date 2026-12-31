@@ -491,7 +491,7 @@ class LevelCard extends StatelessWidget {
                   child: Opacity(opacity: done ? .6 : open ? 1 : .45, child: Image.asset(level.image, fit: BoxFit.cover, excludeFromSemantics: true)),
                 ),
               ),
-              if (done) Positioned(top: 0, bottom: 0, right: 0, width: 184, child: Fireworks(moving: newest, bursts: 5)),
+              if (done) Positioned(top: 0, bottom: 0, right: 0, width: 184, child: Fireworks(moving: newest, bursts: 5, sound: false)),
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 124),
                 child: Padding(

@@ -69,6 +69,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: Fireworks(
+      sound: false, // heard on the page before
       bursts: 5,
       child: SafeArea(child: Column(children: [
         const Padding(padding: EdgeInsets.fromLTRB(12, 10, 12, 0), child: Align(alignment: Alignment.centerLeft, child: RoundBack())),

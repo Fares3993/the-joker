@@ -6,9 +6,12 @@ import 'celebrate.dart';
 import 'certificate.dart';
 import 'course.dart';
 import 'dedication.dart';
+import 'hard.dart';
 import 'opening.dart' show showOpening;
 import 'level.dart';
+import 'rush.dart' show RushScreen, LittleCards;
 import 'sheet.dart';
+import 'sounds.dart';
 import 'theme.dart';
 import 'update.dart';
 
@@ -298,6 +301,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  HardWords? _hard;
   List<Level> get levels => widget.levels;
   Set<int> get open => widget.open;
   num _points(Level l) => widget.points[l.id] ?? 0;
@@ -310,6 +314,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _welcome();
+    _look();
+  }
+
+  /// The hard words may have changed on another page.
+  Future<void> _look() async {
+    final hard = await HardWords.load(widget.api.userId);
+    if (mounted) setState(() => _hard = hard);
   }
 
   /// The dedication, only the first time this person gets in; then what they finished.
@@ -342,7 +353,10 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _show(Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+  Future<void> _show(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted) await _look();
+  }
 
   Widget _congratulations(Level l) {
     certificateDay(widget.api.userId!, l.id).ignore(); // the date is the day they finished
@@ -370,6 +384,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _header(context),
                 const SizedBox(height: 28),
+                if (_hard?.words().isNotEmpty ?? false) ...[
+                  HardCard(onTap: () => _show(RushScreen.hard(widget.api.userId))),
+                  const SizedBox(height: 26),
+                ],
                 Text('Your levels', style: title(27)),
                 const SizedBox(height: 18),
                 if (levels.isEmpty) const Text('No levels yet.', style: _body),
@@ -410,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ]),
     ),
     const SizedBox(width: 8),
-    const Hat(width: 60),
+    const SoundButton(),
     IconButton(
         tooltip: 'Sign out', icon: const Icon(Icons.logout, color: soft),
         onPressed: () async {
@@ -418,4 +436,33 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
   ]);
+}
+
+/// Opens the words this student did not know yet, of all lectures.
+class HardCard extends StatelessWidget {
+  const HardCard({super.key, required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: Ink(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF9C7440)),
+        gradient: const LinearGradient(colors: [Color(0xFF5A1326), card]),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18), onTap: onTap,
+        child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 12, 12), child: Row(children: [
+          const ExcludeSemantics(child: SizedBox(width: 62, height: 62, child: FittedBox(child: LittleCards()))),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('My hard words', style: title(20, gold)),
+            const SizedBox(height: 3),
+            const Text('Practice the ones you missed', style: TextStyle(fontSize: 14.5, height: 1.35, color: soft)),
+          ])),
+          const Icon(Icons.chevron_right, color: gold),
+        ])),
+      ),
+    ),
+  );
 }

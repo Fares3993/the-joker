@@ -81,6 +81,14 @@ Found words stay on the phone (`saveParts`).
 ## Dedication
 One screen, never scrolling (the owner asked): drawn 390 wide and scaled in `lib/dedication.dart`. The owner chose the medal with laurel out of five designs. A student sees it by itself only once, the first time they get in (`DedicationWelcome`: 25 seconds, a button from the tenth; `celebrate` with level 0 remembers it).
 
+## Sounds and voice
+`lib/sounds.dart` and `Voice.kt`: small sounds from `res/raw` (made for this app, follow the ringer) and English words said by the phone's own text-to-speech, without internet. One button turns
+both off (kept on the phone); the speaker on a card always works. An English word is never said before it is shown. Try it on an emulator with `tool/try_voice.dart`.
+
+## Hard words
+`lib/hard.dart`: in Joker Rush a student says "Not yet" or "I knew it" after each answer. A missed word comes back 5-12 cards later and is kept on the phone (`saveSingers('hard-<uid>')`, all lectures
+together) until it was known twice. `RushScreen.hard` practices them: from Joker Rush for one lecture, from the student's first page for all. No answer: nothing is written down.
+
 ## Opening
 `lib/opening.dart`: when the app starts a curtain opens on the first page, once `Gate` sets `stageReady` (4 seconds at the latest). Tests of other things turn it off (`showOpening`).
 

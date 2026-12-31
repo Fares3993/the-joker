@@ -105,6 +105,14 @@ class Device {
   /// Keeps the screen on while the app asks questions by itself.
   static Future<void> stayAwake(bool on) => _channel.invokeMethod<void>('awake', on);
 
+  /// Says an English word with the phone's own voice, which needs no internet; an empty one stops it. False: no English voice.
+  static Future<bool> say(String text) async => await _channel.invokeMethod<bool>('say', text) ?? false;
+
+  static Future<void> play(String sound) => _channel.invokeMethod<void>('play', sound);
+
+  /// Whether sounds are on; with [on], changes it.
+  static Future<bool> sounds([bool? on]) async => await _channel.invokeMethod<bool>('sounds', on) ?? true;
+
   /// Screenshots start blocked natively; only admins, and students they allow, get them.
   static Future<void> allowScreenshots(bool allow) => _channel.invokeMethod<void>('screenshots', allow);
 

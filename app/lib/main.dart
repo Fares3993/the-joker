@@ -10,6 +10,7 @@ import 'course.dart';
 import 'firebase_backend.dart';
 import 'offline.dart';
 import 'opening.dart';
+import 'sounds.dart';
 import 'student.dart';
 import 'theme.dart';
 import 'update.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await Firebase.initializeApp();
+  await loadSounds();
   runApp(JokerApp(backend: OfflineBackend(FirebaseBackend()), device: await Device.load()));
 }
 

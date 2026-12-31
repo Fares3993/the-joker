@@ -5,15 +5,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
 import 'celebrate.dart';
-import 'scene.dart' show loadSingers, saveSingers;
 import 'course.dart';
+import 'hard.dart';
+import 'scene.dart' show loadSingers, saveSingers;
+import 'sounds.dart';
 import 'theme.dart';
 
 /// A word of Joker Rush and its meaning in Arabic.
 typedef RushWord = ({String en, String ar});
 List<RushWord> rushWords(Map page) => [for (final w in page['words'] as List) (en: '${w['en']}', ar: '${w['ar']}')];
 
-const answerTime = Duration(seconds: 3), _showTime = Duration(milliseconds: 2500);
+const answerTime = Duration(seconds: 3), _showTime = Duration(seconds: 4);
 const _most = 300;
 const _arabic = 'PlexArabic';
 
@@ -129,7 +131,7 @@ class _LectureRushState extends State<LectureRush> {
   @override
   Widget build(BuildContext context) {
     final page = _page, words = page == null ? const <RushWord>[] : rushWords(page);
-    if (words.isNotEmpty) return RushScreen(words, key: ValueKey(page!['made']), id: 'rush-${widget.api.userId}-${widget.level.id}-${widget.lecture}', onEdit: widget.edit ? _edit : null);
+    if (words.isNotEmpty) return RushScreen(words, key: ValueKey(page!['made']), id: 'rush-${widget.api.userId}-${widget.level.id}-${widget.lecture}', user: widget.api.userId, from: '${widget.level.id}-${widget.lecture}', onEdit: widget.edit ? _edit : null);
     return Scaffold(
       appBar: AppBar(backgroundColor: stage, surfaceTintColor: Colors.transparent, foregroundColor: cream, title: Text('Joker Rush', style: title(22))),
       body: Center(child: Padding(
@@ -154,10 +156,19 @@ class _LectureRushState extends State<LectureRush> {
 enum _Step { ready, asking, answer, done }
 
 /// The Joker asks, waits three seconds, shows the answer and goes on. Nothing is graded.
-/// Every word comes once before any comes again, also when the student leaves and plays on another day.
+/// Every word gets its turn before a new time begins, also when the student leaves and plays on another day.
+/// A word they did not know comes back a few cards later, and stays in their hard words until they know it.
 class RushScreen extends StatefulWidget {
-  const RushScreen(this.words, {super.key, this.id = 'rush', this.onEdit, this.random});
+  const RushScreen(this.words, {super.key, this.id = 'rush', this.user, this.from, this.onEdit, this.random}) : hard = false;
+
+  /// Only the hard words of [user], of one lecture or of all.
+  const RushScreen.hard(this.user, {super.key, this.from, this.random}) : words = const [], id = '', onEdit = null, hard = true;
   final List<RushWord> words;
+  final bool hard;
+  final String? user;
+
+  /// The lecture, for the hard words.
+  final String? from;
 
   /// Where this phone keeps the words that were asked.
   final String id;
@@ -181,27 +192,41 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
 
   /// The words that had their turn since every word last had one.
   Set<String>? _asked;
+  HardWords? _hard;
+  List<RushWord> get _hardOnes => _hard!.words(widget.from);
   String? _last;
-  List<RushWord> get _left => [for (final w in widget.words) if (!_asked!.contains(rushKey(w.en))) w];
+  List<RushWord> get _left => widget.hard ? _hardOnes : [for (final w in widget.words) if (!_asked!.contains(rushKey(w.en))) w];
 
   @override
   void initState() {
     super.initState();
-    loadSingers(widget.id).then((kept) { if (mounted) setState(() => _asked = {...?kept}); });
+    _load();
   }
 
-  void _keep() => saveSingers(widget.id, [..._asked!]).ignore();
+  Future<void> _load() async {
+    final hard = await HardWords.load(widget.user), kept = widget.hard ? null : await loadSingers(widget.id);
+    if (mounted) setState(() { _hard = hard; _asked = {...?kept}; });
+  }
+
+  Future<void> _practice() async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RushScreen.hard(widget.user, from: widget.from)));
+    if (mounted) await _load();
+  }
+
+  void _keep() => widget.hard ? null : saveSingers(widget.id, [..._asked!]).ignore();
 
   @override
   void dispose() {
     _time.dispose();
     Device.stayAwake(false).ignore();
+    sayWord('').ignore();
     super.dispose();
   }
 
   void _start() {
     Device.stayAwake(true).ignore(); // nobody touches the phone while it asks
     if (_left.isEmpty) _asked!.clear();
+    if (_left.isEmpty) return; // no hard words any more
     final round = rushRound(_left, _random);
     // The last word of the time before does not come straight again.
     if (round.length > 1 && rushKey(round.first.$1.en) == _last) round.add(round.removeAt(0));
@@ -216,8 +241,22 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       Device.stayAwake(false).ignore();
       return;
     }
-    _time.duration = s == _Step.asking ? answerTime : _showTime;
+    final (word, arabic) = _round[_at];
+    final asking = s == _Step.asking;
+    play(!asking ? Sound.flip : _at % _pile == 0 ? Sound.deal : Sound.slide);
+    // The English word is heard when it is seen, so never before the answer.
+    if (soundsOn.value && asking != arabic) sayWord(word.en).ignore();
+    _time.duration = asking ? answerTime : _showTime;
     _time.forward(from: 0);
+  }
+
+  /// What they say about the answer. Without it the cards go on, and nothing is written down.
+  void _mark(bool knew) {
+    final word = _round[_at].$1;
+    _hard!.mark(word, widget.from, knew: knew);
+    play(knew ? Sound.yes : Sound.no);
+    if (!knew) _round.insert(min(_round.length, _at + 5 + _random.nextInt(8)), (word, _random.nextBool()));
+    _next();
   }
 
   /// The answer after the question, and the next question after the answer.
@@ -264,8 +303,20 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
       )),
       SizedBox(height: 92, child: Center(child: shown
           ? Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(_at + 1 == _round.length ? 'That was the last card' : under == 0 ? 'New cards are coming' : 'Next card', style: const TextStyle(fontSize: 15, color: soft)),
-              const SizedBox(height: 10),
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Row(children: [
+                for (final (knew, text, icon) in const [(false, 'Not yet', Icons.close_rounded), (true, 'I knew it', Icons.check_rounded)]) ...[
+                  if (knew) const SizedBox(width: 12),
+                  Expanded(child: OutlinedButton(
+                    onPressed: () => _mark(knew),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 52), padding: const EdgeInsets.symmetric(horizontal: 10), foregroundColor: cream,
+                      backgroundColor: knew ? const Color(0xFF1F4A38) : wine, side: BorderSide(color: knew ? const Color(0xFF6FBF97) : wineLine),
+                    ),
+                    child: FittedBox(child: Row(children: [Icon(icon, size: 22), const SizedBox(width: 7), Text(text)])),
+                  )),
+                ],
+              ])),
+              const SizedBox(height: 14),
               SizedBox(width: 100, child: AnimatedBuilder(animation: _time, builder: (_, _) => ExcludeSemantics(child: LinearProgressIndicator(
                 value: _time.value, minHeight: 5, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)))),
             ])
@@ -286,7 +337,7 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   }
 
   /// How many words had their turn, when some are still to come.
-  int get _done => _left.isEmpty ? 0 : widget.words.length - _left.length;
+  int get _done => widget.hard || _left.isEmpty ? 0 : widget.words.length - _left.length;
 
   /// The cards in a fan, with [words] and [buttons] under them.
   Widget _table(List<Widget> words, List<Widget> buttons) => LayoutBuilder(builder: (context, box) => SingleChildScrollView(child: ConstrainedBox(
@@ -302,22 +353,33 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   )));
 
   Widget _intro() => _table([
-    Text(_done == 0 ? 'Pick up the cards' : 'Your cards are here', textAlign: TextAlign.center, style: title(29, gold)),
+    Text(widget.hard ? 'Your hard words' : _done == 0 ? 'Pick up the cards' : 'Your cards are here', textAlign: TextAlign.center, style: title(29, gold)),
     const SizedBox(height: 12),
-    Text('${_done == 0 ? 'A word on each card.' : 'Go on with the words you have not seen yet.'} Say the meaning before the card turns: 3 seconds.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.5)),
+    Text(widget.hard ? 'The words you missed. Know a word twice, and it leaves the pile.' : '${_done == 0 ? 'A word on each card.' : 'Go on with the words you have not seen yet.'} Say the meaning before the card turns: 3 seconds.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.5)),
     const SizedBox(height: 10),
     const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
   ], [
     SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: Text(_done == 0 ? 'Start' : 'Go on'))),
+    if (!widget.hard && _hardOnes.isNotEmpty) ...[
+      const SizedBox(height: 10),
+      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _practice, child: const Text('My hard words'))),
+    ],
     if (_done > 0) TextButton(onPressed: () { _asked!.clear(); _keep(); _start(); }, child: const Text('Start from the beginning')),
   ]);
 
   Widget _end() => Fireworks(bursts: 6, child: _table([
-    Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
+    Text(widget.hard && _hardOnes.isNotEmpty ? 'Good work!' : 'Well done!', textAlign: TextAlign.center, style: title(34, gold)),
     const SizedBox(height: 12),
-    Text('You went through all the cards.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+    Text(
+      !widget.hard ? 'You went through all the cards.' : _hardOnes.isEmpty ? 'You know all of them now.' : 'Some still need practice. Come back to them soon.',
+      textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, height: 1.5)),
   ], [
-    SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
+    if (!widget.hard && _hardOnes.isNotEmpty) ...[
+      SizedBox(width: double.infinity, child: FilledButton(onPressed: _practice, child: const Text('My hard words'))),
+      const SizedBox(height: 10),
+      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: _start, child: const Text('Play again'))),
+    ] else if (!widget.hard || _hardOnes.isNotEmpty)
+      SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
     TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
   ]));
 
@@ -330,10 +392,11 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
         child: Column(children: [
           AppBar(
             backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, foregroundColor: cream,
-            title: playing ? null : FittedBox(child: Text('Joker Rush', style: title(22))),
+            title: playing ? null : FittedBox(child: Text(widget.hard ? 'My hard words' : 'Joker Rush', style: title(22))),
             actions: [
+              const SoundButton(),
               if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit),
-              SizedBox(width: widget.onEdit == null ? 20 : 4),
+              const SizedBox(width: 4),
             ],
           ),
           Expanded(child: _asked == null ? const Center(child: CircularProgressIndicator()) : switch (_step) { _Step.ready => _intro(), _Step.done => _end(), _ => _question() }),
@@ -381,6 +444,7 @@ class _QuestionCard extends StatelessWidget {
         const SizedBox(height: 6),
         _ask(arabic ? 'بالإنجليزية؟' : 'in Arabic?'),
       ])))),
+      if (!arabic) Positioned(left: 0, right: 0, bottom: 26, child: Center(child: HearButton(word.en, color: const Color(0xFFB0813A)))),
     ]),
   );
 }
@@ -392,13 +456,14 @@ class _AnswerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _Paper(
     colors: const [Color(0xFFF7DC98), Color(0xFFD9A24A)], line: _wineInk, glow: true,
-    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40), child: Column(children: [
+    child: Padding(padding: const EdgeInsets.fromLTRB(24, 40, 24, 24), child: Column(children: [
       const Hat(width: 96, bells: Color(0xFFFFF3E0)),
       Expanded(child: Center(child: Semantics(liveRegion: true, child: Column(mainAxisSize: MainAxisSize.min, children: [
         _big(arabic ? word.en : word.ar, !arabic, arabic ? 56 : 72, const Color(0xFF2C1007)),
         const SizedBox(height: 6),
         _big(arabic ? word.ar : word.en, arabic, 26, _wineInk),
       ])))),
+      HearButton(word.en, color: _wineInk),
     ])),
   );
 }
@@ -482,6 +547,13 @@ class _Fan extends StatelessWidget {
       Transform.translate(offset: Offset(0, -8 * v), child: const _CardBack()),
     ])),
   ));
+}
+
+/// The fan, small, for a card that opens Joker Rush.
+class LittleCards extends StatelessWidget {
+  const LittleCards({super.key});
+  @override
+  Widget build(BuildContext context) => const _Fan();
 }
 
 /// How many cards lie on the table at a time.
