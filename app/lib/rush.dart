@@ -183,7 +183,6 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   Set<String>? _asked;
   String? _last;
   List<RushWord> get _left => [for (final w in widget.words) if (!_asked!.contains(rushKey(w.en))) w];
-  int get _before => widget.words.length - _round.length;
 
   @override
   void initState() {
@@ -249,23 +248,23 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   Widget _question() {
     final (word, arabic) = _round[_at];
     final shown = _step == _Step.answer;
+    // Ten cards at a time. Nobody is told how many: the pile gets lower, and then new cards come.
+    final first = _at - _at % _pile, under = min(first + _pile, _round.length) - 1 - _at;
     return Column(children: [
       Expanded(child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         // Drawn in one size, and smaller where the phone is.
-        child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 366, height: 484, child: _Dealt(
-          key: ValueKey(_at),
-          child: _Flip(
-            turned: shown,
-            front: _QuestionCard(word, arabic),
-            back: _AnswerCard(word, arabic),
-            around: AnimatedBuilder(animation: _time, builder: (_, _) => CustomPaint(painter: _RingPainter(shown ? 0 : 1 - _time.value))),
+        child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 482, height: 520, child: Stack(alignment: Alignment.center, children: [
+          RepaintBoundary(child: _Pile(under, key: ValueKey('pile $first'))),
+          _Dealt(
+            key: ValueKey(_at), from: _places[under],
+            child: _Flip(turned: shown, front: _QuestionCard(word, arabic, _time, asking: !shown), back: _AnswerCard(word, arabic)),
           ),
-        )))),
+        ])))),
       )),
       SizedBox(height: 92, child: Center(child: shown
           ? Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(_before + _at + 1 == widget.words.length ? 'That was the last card' : 'Next card', style: const TextStyle(fontSize: 15, color: soft)),
+              Text(_at + 1 == _round.length ? 'That was the last card' : under == 0 ? 'New cards are coming' : 'Next card', style: const TextStyle(fontSize: 15, color: soft)),
               const SizedBox(height: 10),
               SizedBox(width: 100, child: AnimatedBuilder(animation: _time, builder: (_, _) => ExcludeSemantics(child: LinearProgressIndicator(
                 value: _time.value, minHeight: 5, borderRadius: BorderRadius.circular(3), color: gold, backgroundColor: cardLine)))),
@@ -305,7 +304,7 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   Widget _intro() => _table([
     Text(_done == 0 ? 'Pick up the cards' : 'Your cards are here', textAlign: TextAlign.center, style: title(29, gold)),
     const SizedBox(height: 12),
-    Text('${_done == 0 ? '${_count(widget.words.length)}, one on each card.' : '${_left.length} of ${_count(widget.words.length)} still to come.'} Say the meaning before the card turns: 3 seconds.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.5)),
+    Text('${_done == 0 ? 'A word on each card.' : 'Go on with the words you have not seen yet.'} Say the meaning before the card turns: 3 seconds.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, height: 1.5)),
     const SizedBox(height: 10),
     const Text('Just practice, no grades.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: soft)),
   ], [
@@ -316,7 +315,7 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
   Widget _end() => Fireworks(bursts: 6, child: _table([
     Text('Well done!', textAlign: TextAlign.center, style: title(34, gold)),
     const SizedBox(height: 12),
-    Text('You practiced ${_count(widget.words.length)}.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+    Text('You went through all the cards.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
   ], [
     SizedBox(width: double.infinity, child: FilledButton(onPressed: _start, child: const Text('Play again'))),
     TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
@@ -333,9 +332,6 @@ class _RushScreenState extends State<RushScreen> with SingleTickerProviderStateM
             backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, foregroundColor: cream,
             title: playing ? null : FittedBox(child: Text('Joker Rush', style: title(22))),
             actions: [
-              if (playing) Text.rich(TextSpan(text: '${_before + _at + 1}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: cream), children: [
-                TextSpan(text: ' of ${widget.words.length}', style: const TextStyle(fontWeight: FontWeight.w500, color: soft)),
-              ])),
               if (widget.onEdit != null) IconButton(tooltip: 'Edit the words', icon: const Icon(Icons.edit_outlined, color: gold), onPressed: _edit),
               SizedBox(width: widget.onEdit == null ? 20 : 4),
             ],
@@ -357,9 +353,10 @@ Widget _big(String s, bool arabic, double size, Color color) => FittedBox(
 );
 
 class _QuestionCard extends StatelessWidget {
-  const _QuestionCard(this.word, this.arabic);
+  const _QuestionCard(this.word, this.arabic, this.time, {required this.asking});
   final RushWord word;
-  final bool arabic;
+  final bool arabic, asking;
+  final Animation<double> time;
 
   Widget _ask(String s) => Text(s, textAlign: TextAlign.center, textDirection: arabic ? TextDirection.rtl : TextDirection.ltr,
     style: TextStyle(fontFamily: arabic ? _arabic : 'Plex', fontSize: arabic ? 20 : 17, height: 1.5, color: _brown));
@@ -372,8 +369,9 @@ class _QuestionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Paper(
-    colors: const [Color(0xFFFFFAEE), Color(0xFFF6E6C6)], line: const Color(0xFFB0813A),
+    colors: const [Color(0xFFFFFAEE), Color(0xFFF6E6C6)], line: const Color(0xFFD9C08A),
     child: Stack(children: [
+      Positioned.fill(child: AnimatedBuilder(animation: time, builder: (_, _) => CustomPaint(painter: _FramePainter(asking ? 1 - time.value : 0)))),
       const Positioned(left: 21, top: 21, child: ExcludeSemantics(child: _corner)),
       const Positioned(right: 21, bottom: 21, child: ExcludeSemantics(child: RotatedBox(quarterTurns: 2, child: _corner))),
       Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Semantics(liveRegion: true, child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -426,17 +424,22 @@ class _Paper extends StatelessWidget {
   ));
 }
 
-/// The back of every card, 250 x 350.
+/// The back of every card, as large as its front in a pile.
 class _CardBack extends StatelessWidget {
-  const _CardBack();
+  const _CardBack({this.shade}) : _width = shade == null ? 250 : 300;
+
+  /// In a pile: how dark it is under the others.
+  final double? shade;
+  final double _width;
   @override
   Widget build(BuildContext context) => Container(
-    width: 250, height: 350, padding: const EdgeInsets.all(13),
+    width: _width, height: _width * 1.4, padding: const EdgeInsets.all(13),
     decoration: BoxDecoration(
-      color: const Color(0xFF8E1529), borderRadius: BorderRadius.circular(20), border: Border.all(color: cream, width: 6),
+      color: const Color(0xFF8E1529), borderRadius: BorderRadius.circular(_width * .08), border: Border.all(color: cream, width: 6),
       boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 18, offset: Offset(0, 7))],
     ),
-    child: CustomPaint(painter: const _LatticePainter(), child: Center(child: Container(
+    foregroundDecoration: shade == null ? null : BoxDecoration(color: Colors.black.withValues(alpha: shade), borderRadius: BorderRadius.circular(_width * .08)),
+    child: CustomPaint(painter: const _LatticePainter(), child: shade != null ? null : Center(child: Container(
       width: 124, height: 124, alignment: Alignment.center,
       decoration: BoxDecoration(color: const Color(0xFF8E1529), shape: BoxShape.circle, border: Border.all(color: gold, width: 1.5)),
       child: const Hat(width: 84),
@@ -481,61 +484,85 @@ class _Fan extends StatelessWidget {
   ));
 }
 
-/// A new card comes from the side of the deck.
+/// How many cards lie on the table at a time.
+const _pile = 10;
+
+/// Where each card of a pile lies, from the lowest up: thrown down, never in order.
+const _places = [
+  (Offset(-16, 16), -.21), (Offset(18, 10), .17), (Offset(10, 20), -.1), (Offset(-14, 6), .12), (Offset(12, 14), -.15),
+  (Offset(-8, 18), .07), (Offset(16, 4), -.07), (Offset(-10, 8), -.12), (Offset(-5, 5), .09), (Offset(0, 40), 0.0),
+];
+
+/// The cards still to come in this pile, face down. They fall on the table one after the other.
+class _Pile extends StatelessWidget {
+  const _Pile(this.count, {super.key});
+  final int count;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: TweenAnimationBuilder(
+    tween: Tween(begin: 0.0, end: 1.0), duration: const Duration(milliseconds: 650),
+    builder: (_, v, _) => Stack(alignment: Alignment.center, children: [
+      for (var i = 0; i < count; i++) _card(i, Curves.easeOutCubic.transform(((v * 1.8) - i * .09).clamp(0, 1))),
+    ]),
+  ));
+
+  Widget _card(int i, double t) {
+    final (at, turn) = _places[i];
+    return Opacity(opacity: t, child: Transform.translate(
+      offset: at + Offset(0, -260 * (1 - t)),
+      child: Transform.rotate(angle: turn + .5 * (1 - t), child: _CardBack(shade: min(.32, .07 * (count - 1 - i)))),
+    ));
+  }
+}
+
+/// The top card is taken from its place in the pile.
 class _Dealt extends StatelessWidget {
-  const _Dealt({super.key, required this.child});
+  const _Dealt({super.key, required this.from, required this.child});
+  final (Offset, double) from;
   final Widget child;
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder(
     tween: Tween(begin: 0.0, end: 1.0), duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic, child: child,
     builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(
-      offset: Offset(-70 * (1 - v), 12 * (1 - v)), child: Transform.rotate(angle: -.16 * (1 - v), child: child))),
+      offset: from.$1 * (1 - v), child: Transform.rotate(angle: from.$2 * (1 - v), child: child))),
   );
 }
 
-/// Turns the card over, and shows the next one of the deck behind it.
+/// Turns the card over.
 class _Flip extends StatelessWidget {
-  const _Flip({required this.turned, required this.front, required this.back, required this.around});
+  const _Flip({required this.turned, required this.front, required this.back});
   final bool turned;
-  final Widget front, back, around;
+  final Widget front, back;
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder(
     tween: Tween(begin: 0.0, end: turned ? 1.0 : 0.0), duration: const Duration(milliseconds: 380), curve: Curves.easeInOut,
-    builder: (_, v, _) => Stack(alignment: Alignment.center, children: [
-      if (v > 0) Opacity(opacity: v, child: Transform.translate(offset: Offset(-34 * v, 4), child: Transform.rotate(angle: -.16 * v, child: const _CardBack()))),
-      Transform(
-        alignment: Alignment.center,
-        // The far side is a little smaller, as in life.
-        transform: Matrix4.identity()..setEntry(3, 2, .0012)..rotateZ(.05 * v)..rotateY(pi * (v < .5 ? v : v - 1)),
-        child: v < .5 ? front : back,
-      ),
-      // Over the shadow of the card.
-      if (v < .5) Opacity(opacity: 1 - 2 * v, child: SizedBox(width: 324, height: 444, child: around)),
-    ]),
+    builder: (_, v, _) => Transform(
+      alignment: Alignment.center,
+      // The far side is a little smaller, as in life.
+      transform: Matrix4.identity()..setEntry(3, 2, .0012)..rotateZ(.035 * v)..rotateY(pi * (v < .5 ? v : v - 1)),
+      child: v < .5 ? front : back,
+    ),
   );
 }
 
-/// The time that is left, around the card.
-class _RingPainter extends CustomPainter {
-  const _RingPainter(this.left);
+/// The time that is left, on the frame of the card.
+class _FramePainter extends CustomPainter {
+  const _FramePainter(this.left);
   final double left;
   @override
   void paint(Canvas c, Size size) {
-    const r = Radius.circular(31);
-    final w = size.width - 3, h = size.height - 3, m = size.width / 2;
-    // Runs out from the middle of the top, like a clock.
-    final way = Path()
-      ..moveTo(m, 3)..lineTo(w - 31, 3)..arcToPoint(Offset(w, 34), radius: r)..lineTo(w, h - 31)..arcToPoint(Offset(w - 31, h), radius: r)
-      ..lineTo(34, h)..arcToPoint(Offset(3, h - 31), radius: r)..lineTo(3, 34)..arcToPoint(const Offset(34, 3), radius: r)..close();
-    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 6..strokeCap = StrokeCap.round..color = cardLine;
-    c.drawPath(way, line);
     if (left <= 0) return;
-    final path = way.computeMetrics().first;
-    c.drawPath(path.extractPath(path.length * (1 - left), path.length), line..color = gold);
+    const r = Radius.circular(14), a = 12.0, b = a + 14;
+    final w = size.width - a, h = size.height - a;
+    // Runs out from the middle of the top, like a clock.
+    final way = (Path()
+      ..moveTo(size.width / 2, a)..lineTo(w - 14, a)..arcToPoint(Offset(w, b), radius: r)..lineTo(w, h - 14)..arcToPoint(Offset(w - 14, h), radius: r)
+      ..lineTo(b, h)..arcToPoint(Offset(a, h - 14), radius: r)..lineTo(a, b)..arcToPoint(const Offset(b, a), radius: r)..close()).computeMetrics().first;
+    c.drawPath(way.extractPath(way.length * (1 - left), way.length), Paint()
+      ..style = PaintingStyle.stroke..strokeWidth = 6..strokeCap = StrokeCap.round..color = const Color(0xFFC98A22));
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.left != left;
+  bool shouldRepaint(_FramePainter old) => old.left != left;
 }
 
 String _count(int n) => n == 1 ? '1 word' : '$n words';

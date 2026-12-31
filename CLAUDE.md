@@ -93,7 +93,7 @@ Students write the two singers' names in a song; kept on the phone (`saveSingers
 ## Joker Rush
 The fourth part of a lecture (`lib/rush.dart`): words with their Arabic meaning in the lecture doc as `rush.page` = {words: [{en, ar}], all, made}. 3 seconds to answer, then the answer
 shows by itself; no grades. Order and language are random each time, never alternating (the owner asked for no pattern).
-Every word has its turn before any comes again: the words already asked stay on the phone for each person and lecture (`saveSingers('rush-...')`), so the next visit goes on with the others. The pages are playing cards that turn over (chosen by the owner out of five designs).
+Every word has its turn before any comes again: the words already asked stay on the phone for each person and lecture (`saveSingers('rush-...')`), so the next visit goes on with the others. The pages are playing cards that turn over (chosen by the owner out of five designs), on a loose pile of ten that gets lower and then is replaced by ten more. No number of cards or words is shown to the player (the owner asked).
 The questions are in both languages, so Arabic is allowed there.
 The admin writes both languages; the app never guesses a meaning (the owner asked). `all` is what the admin wrote; `words`, for students, leaves out what any
 lecture before it has, in all levels, in the order of the course. `tidyRush` puts every lecture right after a change of words, levels or lecture counts.

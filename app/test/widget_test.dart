@@ -2294,7 +2294,7 @@ void main() {
     }
     await play(4, 'Start');
     await play(3, 'Go on', seed: 2);
-    expect(find.text('8 of 9'), findsOneWidget);
+    expect(find.textContaining('9'), findsNothing, reason: 'nobody is told how many');
     expect(seen.toSet().length, 7);
     // Another student on this phone has their own turn.
     final mine = [...seen];
@@ -2306,7 +2306,7 @@ void main() {
     words = [...words, (en: 'New', ar: 'جديد')];
     await play(3, 'Go on', seed: 3);
     expect(seen.toSet().length, 10);
-    expect(find.text('You practiced 10 words.'), findsOneWidget);
+    expect(find.text('You went through all the cards.'), findsOneWidget);
     // Then all of them again.
     seen.clear();
     await play(10, 'Start', seed: 4);
@@ -2342,6 +2342,42 @@ void main() {
     expect(t.takeException(), null);
     await shot(t, '90-rush-small-answer');
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Joker Rush lays ten cards on the table, and ten more when they are gone', (t) async {
+    final oldLoad = loadSingers, oldSave = saveSingers;
+    loadSingers = (_) async => null;
+    saveSingers = (_, _) async {};
+    addTearDown(() { loadSingers = oldLoad; saveSingers = oldSave; });
+    addTearDown(t.view.reset);
+    t.view..physicalSize = const Size(780, 1688)..devicePixelRatio = 2;
+    final words = [for (var i = 0; i < 23; i++) (en: 'Word', ar: 'كلمة')].indexed.map((w) => (en: '${w.$2.en}${String.fromCharCode(97 + w.$1)}', ar: '${w.$2.ar} ${w.$1}')).toList();
+    await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: jokerTheme(), home: RushScreen(words, id: 'a', random: Random(5))));
+    await settle(t);
+    await t.tap(find.text('Start'));
+    await settle(t);
+    int under() => find.byWidgetPredicate((w) => '${w.runtimeType}' == '_CardBack').evaluate().length;
+    final piles = <int>[];
+    for (var i = 0; i < 23; i++) {
+      piles.add(under());
+      expect(find.textContaining('23'), findsNothing);
+      if (i == 0 || i == 6 || i == 9) await shot(t, '91-pile-$i');
+      await t.tap(find.byTooltip('Show the answer'));
+      await settle(t);
+      expect(find.text(i == 22 ? 'That was the last card' : i % 10 == 9 ? 'New cards are coming' : 'Next card'), findsOneWidget);
+      if (i == 3) await shot(t, '91-pile-answer');
+      await t.tap(find.byTooltip('Next question'));
+      if (i == 9) {
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+        await shot(t, '91-pile-new');
+      }
+      await settle(t);
+    }
+    expect(piles, [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 2, 1, 0]);
+    expect(find.text('Well done!'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
   });
 
   test('words are read however they were typed or pasted', () {
@@ -2419,11 +2455,11 @@ void main() {
     await settle(t);
     await t.tap(find.text('Start'));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('1 of 1'), findsOneWidget);
+    expect(find.text('Dog').evaluate().length + find.text('كلب').evaluate().length, 1);
     for (var i = 0; i < 40; i++) {
       await t.pump(const Duration(milliseconds: 160));
     }
-    expect(find.text('You practiced 1 word.'), findsOneWidget);
+    expect(find.text('You went through all the cards.'), findsOneWidget);
     await end(t);
   });
 
@@ -2509,7 +2545,6 @@ void main() {
     final english = {for (final w in page['words'] as List) w['en']: w['ar']}, back = {for (final e in english.entries) e.value: e.key};
     final asked = <String>{}, taken = <String>{};
     for (var i = 1; i <= 4; i++) {
-      expect(find.text('$i of 4'), findsOneWidget);
       final inArabic = find.text('ما معنى').evaluate().isNotEmpty;
       expect(find.text('What is the meaning of'), inArabic ? findsNothing : findsOneWidget);
       final from = inArabic ? back : english, word = from.keys.singleWhere((w) => find.text('$w').evaluate().isNotEmpty);
@@ -2535,11 +2570,10 @@ void main() {
     }
     expect(asked.length, 4);
     await settle(t);
-    expect(find.text('You practiced 4 words.'), findsOneWidget);
+    expect(find.text('You went through all the cards.'), findsOneWidget);
     await shot(t, '88-rush-done');
     await t.tap(find.text('Play again'));
     await t.pump();
-    expect(find.text('1 of 4'), findsOneWidget);
     await t.tap(find.byTooltip('Show the answer'));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.byTooltip('Next question'), findsOneWidget);
